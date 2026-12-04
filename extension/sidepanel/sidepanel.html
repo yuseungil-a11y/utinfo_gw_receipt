@@ -10,7 +10,7 @@
     <h1>UTHub 카드 영수증 등록 도우미 <span id="appVersion" class="ver"></span></h1>
     <div class="row headBtns">
       <button id="btnManual" class="ghost" title="사용 매뉴얼을 새 탭으로 엽니다">📖 매뉴얼</button>
-      <button id="btnSettings" class="ghost" title="설정">⚙ 설정</button>
+      <button id="btnSettings" class="ghost" title="설정" aria-pressed="false">⚙ 설정</button>
     </div>
   </header>
 
@@ -61,10 +61,6 @@
         <small>설정 순서대로 정리, 이미 있는 사람은 중복 없이 유지</small>
       </div>
     </fieldset>
-    <div class="row">
-      <button id="btnSave">저장</button>
-      <span id="saveMsg" class="muted"></span>
-    </div>
     <details>
       <summary class="muted">진단 도구</summary>
       <div class="row">
@@ -76,6 +72,11 @@
         <small>지급품의 화면의 입력칸 정보를 JSON으로 저장합니다. (대분류를 잠시 바꿨다가 되돌립니다)</small>
       </div>
     </details>
+    <!-- 설정이 길어도 저장 버튼이 화면 아래에 늘 보이도록 고정(sticky) — 설정 영역의 맨 끝에 둔다 -->
+    <div class="row saveBar">
+      <button id="btnSave">저장</button>
+      <span id="saveMsg" class="muted"></span>
+    </div>
   </section>
 
   <div id="tab-receipt" class="tabpane">

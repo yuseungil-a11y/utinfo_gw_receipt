@@ -66,7 +66,16 @@ function parseProjects(text) {
   });
 }
 
-$("#btnSettings").onclick = () => { $("#settings").hidden = !$("#settings").hidden; };
+// 설정 열림/닫힘을 버튼 모양·글자로도 보여 준다(열리면 파란 버튼 "설정 닫기")
+function setSettingsOpen(open) {
+  $("#settings").hidden = !open;
+  const btn = $("#btnSettings");
+  btn.classList.toggle("on", open);
+  btn.setAttribute("aria-pressed", String(open));
+  btn.textContent = open ? "✕ 설정 닫기" : "⚙ 설정";
+  btn.title = open ? "설정 닫기" : "설정";
+}
+$("#btnSettings").onclick = () => setSettingsOpen($("#settings").hidden);
 
 // ---------- API 키 (변경·초기화·확인) ----------
 // 저장된 키는 입력칸에 다시 채우지 않고 끝 4자리만 보여준다. 새 키를 입력하고 저장하면 교체된다.
@@ -441,7 +450,7 @@ async function analyzeOne(item) {
 }
 
 $("#btnAnalyze").onclick = async () => {
-  if (!settings.apiKey) { $("#settings").hidden = false; $("#apiKey").focus(); return; }
+  if (!settings.apiKey) { setSettingsOpen(true); $("#apiKey").focus(); return; }
   const queue = items.filter((i) => i.status === "pending" || i.status === "error");
   const workers = Array.from({ length: Math.min(CONCURRENCY, queue.length) }, async () => {
     while (queue.length) await analyzeOne(queue.shift());
@@ -829,7 +838,7 @@ document.addEventListener("drop", (e) => {
   if (activeFeature === "budget" && e.dataTransfer?.files?.length) loadBudgetFile(e.dataTransfer.files[0]);
 });
 renderSettings();
-if (!settings.apiKey) $("#settings").hidden = false;
+if (!settings.apiKey) setSettingsOpen(true);
 render();
 // 목록이 없거나 오래됐으면 조용히 불러오기 — 지금 열려 있는 UTHub 탭에서, 없으면 UTHub 탭이 열리거나 로그인되는 순간
 autoLoadMeta();

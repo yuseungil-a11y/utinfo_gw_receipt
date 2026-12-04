@@ -24,6 +24,7 @@ small, .muted { color: var(--muted); }
 .row { display: flex; gap: 8px; align-items: center; }
 #settings { border: 1px solid var(--line); border-radius: 8px; padding: 10px; margin-bottom: 10px; display: grid; gap: 8px; background: var(--card); }
 #settings[hidden] { display: none; }
+.saveBar { position: sticky; bottom: 0; z-index: 5; margin: 0 -10px -10px; padding: 8px 10px; background: var(--card); border-top: 1px solid var(--line); }
 #drop { border: 2px dashed var(--line); border-radius: 8px; padding: 14px; text-align: center; margin-bottom: 8px; }
 #drop.over { border-color: var(--accent); background: #eff6ff; }
 #drop p { margin: 2px 0; }
@@ -102,6 +103,9 @@ table.budget tr.total th, table.budget tr.total td { font-weight: 600; }
 
 .headBtns { gap: 4px; margin: 0; flex-shrink: 0; }
 .headBtns button { white-space: nowrap; }
+.headBtns button.on { background: var(--accent); border-color: var(--accent); color: #fff; }
+/* 열림("✕ 설정 닫기")·닫힘("⚙ 설정") 때 버튼 폭이 같아 제목 줄바꿈이 바뀌지 않도록 */
+#btnSettings { min-width: 7.6em; }
 
 /* 새 버전 변경 내용 팝업 */
 .modalWrap { position: fixed; inset: 0; z-index: 50; background: rgba(15, 23, 42, .45); display: flex; align-items: center; justify-content: center; padding: 16px; }
