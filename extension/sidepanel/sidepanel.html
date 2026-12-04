@@ -112,12 +112,26 @@
   </div>
 
   <div id="tab-budget" class="tabpane" hidden>
-    <div class="wipBox">
-      <p><strong>실행예산 품의</strong> <span class="wip">기능구현중</span></p>
-      <p class="muted">그룹웨어 <b>실행예산 품의(D016)</b> 신규 요청 화면에 엑셀 파일을 올리면 필드 내용을 자동으로 채우는 기능입니다. 현재 개발 중이며, 완성되면 업데이트로 자동 제공됩니다.</p>
-      <section class="drop disabled" aria-disabled="true">
-        <p><strong>실행예산 엑셀 파일(.xlsx)</strong> <span class="muted">— 준비 중</span></p>
-      </section>
+    <section id="budgetDrop">
+      <p><strong>실행예산 엑셀 파일(.xlsx)을 여기에 끌어다 놓으세요</strong></p>
+      <p class="muted">또는 <label class="link">파일 선택<input id="budgetFile" type="file" accept=".xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" hidden></label></p>
+      <p class="muted small">실행예산서·제안비·산출내역·노무비 시트를 읽어 실행예산 품의(D016) 화면의 수주금액·매입(외주 용역)·인건비(상주/비상주)·경비를 채웁니다.</p>
+    </section>
+    <div id="budgetView" hidden>
+      <div class="budgetHead">
+        <div class="fname" id="budgetName"></div>
+        <button id="btnBudgetClear" class="ghost" title="지우기">✕</button>
+      </div>
+      <table class="budget"><tbody id="budgetSummary"></tbody></table>
+      <details>
+        <summary class="muted">세부 내역 보기</summary>
+        <div id="budgetDetail" class="budgetDetail"></div>
+      </details>
+      <ul id="budgetWarn" class="budgetWarn"></ul>
+      <div class="toolbar">
+        <button id="btnBudgetFill">그룹웨어에 입력</button>
+      </div>
+      <p class="muted small">프로젝트 → 실행예산 관리 → <b>신규승인 요청</b>으로 연 화면에서 누르세요. 결재선은 설정의 "결재선도 자동 지정"을 따릅니다. 입력 후 화면에서 내용을 확인하고 직접 요청하세요.</p>
     </div>
   </div>
 

@@ -1,5 +1,6 @@
 import { ACCOUNTS, MODELS, RELEASES_API, loadSettings, saveSettings, matchProjectFromFileName, modelInfo, costUSD } from "../lib/config.js";
-import { probeExpenseForm, fetchGroupwareMeta, fillExpenseRows } from "../lib/gw-page.js";
+import { probeExpenseForm, fetchGroupwareMeta, fillExpenseRows, readExecBudgetScreen, fillExecBudget } from "../lib/gw-page.js";
+import { parseExecBudget } from "../lib/exec-budget.js";
 
 const MAX_IMAGE_EDGE = 1568; // 이 이상은 Claude가 어차피 축소하므로 미리 줄여 전송량 절감
 const MAX_IMAGE_BYTES = 4.5 * 1024 * 1024;
@@ -151,7 +152,7 @@ $("#btnSave").onclick = async () => {
 // docIds: 이 기능이 동작하는 그룹웨어 화면(/request/registration/<docId>) — 그 화면을 열면 해당 탭을 자동 선택
 const FEATURES = [
   { id: "receipt", label: "카드영수증", docIds: ["D005", "D015"], status: "ready" },
-  { id: "budget", label: "실행예산 품의", docIds: ["D016"], status: "wip" },
+  { id: "budget", label: "실행예산 품의", docIds: ["D016"], status: "ready" },
 ];
 let activeFeature = "receipt";
 
@@ -548,11 +549,106 @@ $("#btnLine").onclick = async () => {
   await saveSettings({ approvalLine: line });
   try {
     const tab = await groupwareTab();
-    if (!/\/request\/registration\/(D005|D015)\b/.test(tab.url)) { alert("지급품의(개인 D005 / 법인 D015) 신규 요청 화면에서 눌러주세요."); return; }
+    if (!/\/request\/registration\/(D005|D015|D016)\b/.test(tab.url)) { alert("지급품의(개인 D005 / 법인 D015) 또는 실행예산 품의(D016) 신규 요청 화면에서 눌러주세요."); return; }
     const res = await runInPage(fillExpenseRows, [[], line]);
     alert(res?.message || "그룹웨어 화면에서 응답이 없습니다. 화면을 새로고침한 뒤 다시 시도하세요.");
   } catch (e) {
     alert(`결재선 지정 실패: ${e.message}`);
+  }
+};
+
+// ---------- 실행예산 품의(D016): 엑셀 → 화면 ----------
+let budget = null; // { name, data } — data: lib/exec-budget.js parseExecBudget 결과
+
+async function loadBudgetFile(file) {
+  if (!file) return;
+  if (!/\.xlsx$/i.test(file.name)) { alert("실행예산 엑셀 파일(.xlsx)을 올려 주세요. (.xls 파일은 엑셀에서 .xlsx로 다시 저장)"); return; }
+  try {
+    const data = await parseExecBudget(await file.arrayBuffer());
+    budget = { name: file.name, data };
+  } catch (e) {
+    console.error(e);
+    alert(`엑셀 파일을 읽지 못했습니다: ${e.message}`);
+    return;
+  }
+  renderBudget();
+}
+
+function renderBudget() {
+  $("#budgetDrop").hidden = !!budget;
+  $("#budgetView").hidden = !budget;
+  if (!budget) return;
+  const { meta, purchase, labor, expenses, checks, warnings } = budget.data;
+  const won = (n) => `${fmt.format(Math.round(n || 0))}원`;
+  const laborRows = [...labor.PE01.map((x) => ({ ...x, div: "상주" })), ...labor.PE02.map((x) => ({ ...x, div: "비상주" }))];
+  const sums = {
+    purchase: purchase.reduce((s, x) => s + x.prc, 0),
+    labor: laborRows.reduce((s, x) => s + x.totalMm * x.untpc, 0),
+    expenses: expenses.reduce((s, x) => s + x.prc, 0),
+  };
+  const profit = (meta.amount || 0) - sums.purchase - sums.labor - sums.expenses;
+  $("#budgetName").textContent = budget.name;
+  $("#budgetName").title = budget.name;
+  $("#budgetSummary").innerHTML = [
+    ["계약명", escapeHtml(meta.contract || "-"), false],
+    ["수주금액", won(meta.amount), true],
+    [`매입 · 외주 용역 ${purchase.length}건`, won(sums.purchase), true],
+    [`인건비 · 상주 ${labor.PE01.length}·비상주 ${labor.PE02.length}개 직급`, won(sums.labor), true],
+    [`경비 · ${expenses.length}개 항목`, won(sums.expenses), true],
+    ["실행(손)이익 (예상)", won(profit), true, "total"],
+  ].map(([k, v, num, cls]) => `<tr${cls ? ` class="${cls}"` : ""}><th>${escapeHtml(k)}</th><td${num ? ' class="num"' : ""}>${v}</td></tr>`).join("");
+  const li = (arr) => arr.length ? `<ul>${arr.map((s) => `<li>${s}</li>`).join("")}</ul>` : `<p class="muted">없음</p>`;
+  $("#budgetDetail").innerHTML =
+    `<h4>매입 · 외주 용역 (구분: 시스템 구축)</h4>` + li(purchase.map((x) => `${escapeHtml(x.rmrk)} — ${won(x.prc)}`)) +
+    `<h4>인건비</h4>` + li(laborRows.map((x) => `${x.div} ${escapeHtml(x.grade)} ${x.mpCnt}명 · ${x.totalMm}MM × ${won(x.untpc)} = ${won(x.totalMm * x.untpc)}`)) +
+    `<h4>경비</h4>` + li(expenses.map((x) => `${escapeHtml(x.cat)}${x.sub ? ` › ${escapeHtml(x.sub)}` : ""}: ${escapeHtml(x.rmrk)} — ${won(x.prc)}`));
+  const okChecks = checks.filter((c) => Math.abs(c.excel - c.ours) <= 1).map((c) => c.label);
+  $("#budgetWarn").innerHTML = warnings.map((w) => `<li>${escapeHtml(w)}</li>`).join("") +
+    (okChecks.length ? `<li class="ok">실행예산서 금액과 일치: ${escapeHtml(okChecks.join(", "))}</li>` : "");
+  $("#btnBudgetFill").disabled = !Number.isFinite(meta.amount) && !purchase.length && !laborRows.length && !expenses.length;
+}
+
+const budgetDrop = $("#budgetDrop");
+budgetDrop.addEventListener("dragover", (e) => { e.preventDefault(); budgetDrop.classList.add("over"); });
+budgetDrop.addEventListener("dragleave", () => budgetDrop.classList.remove("over"));
+budgetDrop.addEventListener("drop", (e) => { e.preventDefault(); e.stopPropagation(); budgetDrop.classList.remove("over"); loadBudgetFile(e.dataTransfer.files[0]); });
+$("#budgetFile").addEventListener("change", (e) => { loadBudgetFile(e.target.files[0]); e.target.value = ""; });
+$("#btnBudgetClear").onclick = () => { budget = null; renderBudget(); };
+
+$("#btnBudgetFill").onclick = async () => {
+  if (!budget) return;
+  let tab;
+  try { tab = await groupwareTab(); } catch (e) { alert(e.message); return; }
+  if (!/\/request\/registration\/D016\b/.test(tab.url)) {
+    alert("실행예산 품의 신규 요청 화면에서 눌러주세요.\n(프로젝트 → 실행예산 관리 → 신규승인 요청)");
+    return;
+  }
+  const btn = $("#btnBudgetFill");
+  btn.disabled = true;
+  try {
+    const screen = await runInPage(readExecBudgetScreen);
+    if (!screen?.ok) { alert("실행예산 품의 화면을 찾지 못했습니다. 화면을 새로고침한 뒤 다시 시도하세요."); return; }
+    if (!screen.prjId) { alert("화면에서 프로젝트를 먼저 선택하세요.\n(프로젝트 → 실행예산 관리 → 신규승인 요청으로 열면 자동 선택됩니다)"); return; }
+    // 엑셀 프로젝트 번호(UT-2601-0045)와 화면 프로젝트 코드(26-PRJ-0045)의 끝 번호 비교
+    const tail = (s) => String(s || "").match(/(\d+)\D*$/)?.[1]?.replace(/^0+/, "") || "";
+    const { meta } = budget.data;
+    if (meta.prjNo && tail(meta.prjNo) && tail(meta.prjNo) !== tail(screen.prjId) &&
+      !confirm(`엑셀의 프로젝트 번호(${meta.prjNo})와 화면의 프로젝트(${screen.prjId} ${screen.prjNm})가 달라 보입니다.\n그래도 입력할까요?`)) return;
+    if (screen.hasData && !confirm("화면에 이미 입력된 실행예산이 있습니다. 엑셀 내용으로 바꿔 넣을까요?")) return;
+    const res = await runInPage(fillExecBudget, [{ ...budget.data, memo: meta.contract ? `${meta.contract} 실행예산 품의` : "" }]);
+    let msg = res?.message || "그룹웨어 화면에서 응답이 없습니다. 화면을 새로고침한 뒤 다시 시도하세요.";
+    // 결재선 자동 지정(설정) — 지급품의와 같은 결재선 사용
+    const line = readApprovalLine();
+    if (res?.ok && $("#autoApproval").checked && (line.consensual || line.approver || line.receiver)) {
+      const lr = await runInPage(fillExpenseRows, [[], line]);
+      if (lr?.message) msg += `\n\n${lr.message}`;
+    }
+    alert(res?.ok ? `${msg}\n\n화면에서 내용과 결재선을 확인한 뒤 직접 요청하세요.` : msg);
+  } catch (e) {
+    console.error(e);
+    alert(`입력 실패: ${e.message}`);
+  } finally {
+    renderBudget(); // 버튼 활성 상태를 읽은 내용 기준으로 되돌림
   }
 };
 
@@ -730,7 +826,7 @@ chrome.tabs.onActivated.addListener(({ tabId }) => { chrome.tabs.get(tabId).then
 document.addEventListener("dragover", (e) => e.preventDefault());
 document.addEventListener("drop", (e) => {
   e.preventDefault();
-  if (activeFeature !== "receipt" && e.dataTransfer?.files?.length) alert("이 기능은 아직 구현 중입니다. 완성되면 업데이트로 제공됩니다.");
+  if (activeFeature === "budget" && e.dataTransfer?.files?.length) loadBudgetFile(e.dataTransfer.files[0]);
 });
 renderSettings();
 if (!settings.apiKey) $("#settings").hidden = false;

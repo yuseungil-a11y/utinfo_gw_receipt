@@ -74,6 +74,24 @@ select.unset { border: 2px solid var(--err); background: #fef2f2; }
 fieldset.approval { border: 1px solid var(--line); border-radius: 8px; padding: 8px 10px; margin: 8px 0; display: grid; gap: 6px; }
 fieldset.approval legend { font-weight: 600; padding: 0 4px; }
 
+/* 실행예산 품의 */
+#budgetDrop { border: 2px dashed var(--line); border-radius: 8px; padding: 14px; text-align: center; margin-bottom: 8px; }
+#budgetDrop.over { border-color: var(--accent); background: #eff6ff; }
+#budgetDrop p { margin: 2px 0; }
+.small { font-size: 12px; }
+.budgetHead { display: flex; gap: 8px; align-items: center; justify-content: space-between; }
+.budgetHead .fname { flex: 1; min-width: 0; }
+table.budget { width: 100%; border-collapse: collapse; margin: 6px 0; }
+table.budget th, table.budget td { border-bottom: 1px solid var(--line); padding: 4px 2px; text-align: left; font-weight: normal; }
+table.budget td.num { text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
+table.budget tr.total th, table.budget tr.total td { font-weight: 600; }
+.budgetDetail { font-size: 12px; display: grid; gap: 4px; margin: 6px 0; }
+.budgetDetail h4 { margin: 4px 0 2px; font-size: 12px; }
+.budgetDetail ul { margin: 0; padding-left: 16px; }
+.budgetWarn { margin: 6px 0; padding-left: 18px; color: var(--warn); font-size: 12px; }
+.budgetWarn:empty { display: none; }
+.budgetWarn li.ok { color: var(--ok); }
+
 /* 기능 메뉴(탭) */
 .tabs { display: flex; gap: 4px; border-bottom: 1px solid var(--line); margin: 4px 0 10px; overflow-x: auto; }
 .tabs button { background: none; border: 0; border-bottom: 2px solid transparent; border-radius: 0; color: var(--muted); padding: 6px 8px; white-space: nowrap; cursor: pointer; font: inherit; }

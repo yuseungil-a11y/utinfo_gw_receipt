@@ -96,7 +96,8 @@ export async function fillExpenseRows(rows, line) {
     return hooks;
   };
   const anchor = document.querySelector(".ns-request-expenses") || document.querySelector('input[name="expsStrtDt"]');
-  if (!anchor) return { ok: false, message: "지급품의 지출 정보 영역을 찾지 못했습니다. 지급품의(개인/법인) 신규 요청 화면인지 확인하세요." };
+  // 결재선만 지정할 때(rows 비어 있음)는 지출 영역이 없는 다른 요청 화면(실행예산 품의 D016 등)에서도 동작
+  if (!anchor && rows.length) return { ok: false, message: "지급품의 지출 정보 영역을 찾지 못했습니다. 지급품의(개인/법인) 신규 요청 화면인지 확인하세요." };
 
   // 위로 올라가며 (1) categoryData를 가진 RequestExpsList, (2) expensesList state를 가진 등록 컴포넌트를 찾는다
   let categoryData = null, listHook = null, formHook = null;
@@ -118,7 +119,7 @@ export async function fillExpenseRows(rows, line) {
       if (!listHook) for (const h of hooksOf(f)) if (h.memoizedState && Array.isArray(h.memoizedState.newData) && h.queue?.dispatch) { listHook = h; break; }
     }
   }
-  if (!formHook) return { ok: false, message: "화면 state(expensesList)를 찾지 못했습니다. 그룹웨어 화면이 바뀌었을 수 있습니다." };
+  if (!formHook && rows.length) return { ok: false, message: "화면 state(expensesList)를 찾지 못했습니다. 그룹웨어 화면이 바뀌었을 수 있습니다." };
   if (rows.length && !categoryData) return { ok: false, message: "지출 유형 목록(categoryData)을 찾지 못했습니다. 화면을 새로고침 후 다시 시도하세요." };
 
   // fetch(data:URL)는 페이지 CSP(connect-src)에 막힐 수 있어 base64를 직접 디코딩
@@ -154,13 +155,12 @@ export async function fillExpenseRows(rows, line) {
     if (!r.file) warnings.push(`${i + 1}번(${r.memo || r.date}): 첨부할 이미지가 없음`);
   }
 
-  // 기존 행 중 내용이 있는 행은 유지하고, 비어 있는 기본 행은 대체
-  const current = (listHook?.memoizedState?.newData || formHook.memoizedState.expensesList || []);
-  const kept = current.filter((x) => x && (x.attchNo || x.rmrk || (x.expsPrc && x.expsPrc > 0)));
-  const merged = [...kept, ...newRows];
-  const total = merged.reduce((s, x) => s + (Number(x.expsPrc) || 0), 0);
-
   if (rows.length) {
+    // 기존 행 중 내용이 있는 행은 유지하고, 비어 있는 기본 행은 대체
+    const current = (listHook?.memoizedState?.newData || formHook.memoizedState.expensesList || []);
+    const kept = current.filter((x) => x && (x.attchNo || x.rmrk || (x.expsPrc && x.expsPrc > 0)));
+    const merged = [...kept, ...newRows];
+    const total = merged.reduce((s, x) => s + (Number(x.expsPrc) || 0), 0);
     formHook.queue.dispatch((prev) => ({ ...prev, expensesList: merged, totalExpsPrc: new Intl.NumberFormat().format(total) }));
     done.push(`지출 ${newRows.length}건을 입력했습니다 (기존 ${kept.length}건 유지, 합계 ${new Intl.NumberFormat().format(total)}원).`);
   }
@@ -273,6 +273,175 @@ export async function fillExpenseRows(rows, line) {
   };
  } catch (e) {
   return { ok: false, message: `그룹웨어 화면 입력 중 오류: ${e.message}\n${(e.stack || "").split("\n").slice(0, 3).join("\n")}` };
+ }
+}
+
+/**
+ * 실행예산 품의(D016) 화면에서 선택된 프로젝트를 읽는다. 화면이 아니면 { ok:false }.
+ * 화면 컴포넌트 RequestExecBgtRegistration의 기본정보 state {prjId, prjNm, bsndvlPrc, ...}를 본다.
+ */
+export function readExecBudgetScreen() {
+  const fiberOf = (el) => {
+    const k = el && Object.keys(el).find((k) => k.startsWith("__reactFiber$"));
+    return k ? el[k] : null;
+  };
+  let f = fiberOf(document.querySelector('input[name="bsndvlPrc"]'));
+  while (f && f.type?.name !== "RequestExecBgtRegistration") f = f.return;
+  if (!f) return { ok: false };
+  for (let h = f.memoizedState, i = 0; h && i < 80; h = h.next, i++) {
+    const s = h.memoizedState;
+    if (s && typeof s === "object" && "bsndvlPrc" in s && "prjId" in s) return { ok: true, prjId: s.prjId || "", prjNm: s.prjNm || "", hasData: Number(String(s.bsndvlPrc ?? "").replace(/,/g, "")) > 0 };
+  }
+  return { ok: false };
+}
+
+/**
+ * 실행예산 품의(D016) 화면을 엑셀에서 읽은 내용으로 채운다(lib/exec-budget.js의 parseExecBudget 결과).
+ * 화면 구조(2026-12-04 확인): RequestExecBgtRegistration 아래 항목 컴포넌트들이 목록과 setter를 props로 받는다.
+ *  - 매입: RequestExecBgtPrchssSumPrcItem.setPrchssDataP801 (외주 용역) — {prchssDiv, prchssDtlDiv, prchssDtlDivNm, rmrk, prc}
+ *  - 인건비: RequestExecBgtLbcstPrcItem.setLbcstDataPE01(상주)/PE02(비상주) — {resdngDiv, lbcstDiv:PD01~PD08, mpCnt, totalMm, untpc}
+ *  - 경비: RequestExecBgtExpensesSumPrcItem.setExpensData — {expsMactgDiv:대분류, expsDiv:소분류, rmrk, prc}
+ *  - 수주금액: input[name=bsndvlPrc] 숫자칸의 onChange (매출금액·비율이 함께 다시 계산됨)
+ * 합계·비율·이익은 화면이 스스로 계산한다. 목록은 엑셀 내용으로 바꿔 넣는다(외주 용역·인건비·경비). 장비/솔루션 구매는 건드리지 않는다.
+ */
+export async function fillExecBudget(data) {
+ try {
+  const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+  const norm = (s) => String(s ?? "").replace(/\s+/g, "");
+  const nf = new Intl.NumberFormat();
+  const fiberOf = (el) => {
+    const k = el && Object.keys(el).find((k) => k.startsWith("__reactFiber$"));
+    return k ? el[k] : null;
+  };
+  const rootOf = () => {
+    let f = fiberOf(document.querySelector('input[name="bsndvlPrc"]'));
+    while (f && f.type?.name !== "RequestExecBgtRegistration") f = f.return;
+    return f;
+  };
+  const itemsOf = (root) => {
+    const items = {};
+    const visit = (f, d) => {
+      for (let c = f.child; c; c = c.sibling) {
+        if (typeof c.type === "function" && /^RequestExecBgt.*Item/.test(c.type.name || "")) items[c.type.name.replace(/\$\d+$/, "")] = c.memoizedProps;
+        if (d < 16) visit(c, d + 1);
+      }
+    };
+    visit(root, 0);
+    return items;
+  };
+  const root = rootOf();
+  if (!root) return { ok: false, message: "실행예산 품의(D016) 신규 요청 화면을 찾지 못했습니다. 프로젝트 → 실행예산 관리 → 신규승인 요청으로 연 화면에서 눌러주세요." };
+  let formHook = null;
+  for (let h = root.memoizedState, i = 0; h && i < 80; h = h.next, i++) {
+    const s = h.memoizedState;
+    if (s && typeof s === "object" && "bsndvlPrc" in s && "appdReqCont" in s && h.queue?.dispatch) { formHook = h; break; }
+  }
+  let items = itemsOf(root);
+  const P = items.RequestExecBgtPrchssSumPrcItem, L = items.RequestExecBgtLbcstPrcItem, E = items.RequestExecBgtExpensesSumPrcItem;
+  if (!formHook || !P?.setPrchssDataP801 || !L?.setLbcstDataPE01 || !L?.setLbcstDataPE02 || !E?.setExpensData) {
+    return { ok: false, message: "실행예산 품의 화면의 입력 영역을 찾지 못했습니다. 그룹웨어 화면이 바뀌었을 수 있습니다." };
+  }
+  if (!formHook.memoizedState.prjId) return { ok: false, message: "화면에서 프로젝트를 먼저 선택하세요. (프로젝트 → 실행예산 관리 → 신규승인 요청으로 열면 자동 선택됩니다)" };
+
+  const warnings = [];
+  // 경비 항목 코드: 지출 유형 API(대분류 이름 → 코드). 실행예산 화면도 같은 목록을 쓴다.
+  let cats = [];
+  try {
+    const res = await fetch("/api/common/category?mactgCd=D1", { credentials: "include", headers: { Accept: "application/json" } });
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    const j = await res.json();
+    cats = (Array.isArray(j) ? j : j.result) || [];
+  } catch (e) {
+    return { ok: false, message: `경비 항목 목록을 불러오지 못했습니다(${e.message}). UTHub에 로그인했는지 확인하세요.` };
+  }
+  const expensData = [];
+  for (const x of data.expenses || []) {
+    const cand = cats.filter((c) => norm(c.mictgNm) === norm(x.cat));
+    const hit = x.sub ? cand.find((c) => norm(c.sbctgNm) === norm(x.sub)) : cand[0];
+    if (!hit) { warnings.push(`경비 '${x.cat}${x.sub ? ` › ${x.sub}` : ""}'(${nf.format(x.prc)}원) 항목을 화면에서 찾지 못해 넣지 않았습니다.`); continue; }
+    expensData.push({ expsMactgDiv: hit.mictgCd, expsDiv: hit.sbctgCd, rmrk: String(x.rmrk || "").slice(0, 200), prc: Number(x.prc) || 0 });
+  }
+
+  // 외주 용역 구분: 화면 드롭다운 목록에서 '시스템 구축'
+  let outDiv = { prchssDiv: "P801", prchssDtlDiv: "P407", prchssDtlDivNm: "시스템 구축" };
+  for (const dd of document.querySelectorAll(".k-dropdownlist")) {
+    let found = false;
+    for (let f = fiberOf(dd), i = 0; f && i < 15; f = f.return, i++) {
+      const p = f.memoizedProps;
+      if (p?.name === "prchssDtlDiv" && Array.isArray(p.data)) {
+        const o = p.data.find((d) => norm(d.sbctgNm) === "시스템구축" && d.mictgCd === "P801");
+        if (o) { outDiv = { prchssDiv: o.mictgCd, prchssDtlDiv: o.sbctgCd, prchssDtlDivNm: o.sbctgNm }; found = true; }
+        break;
+      }
+    }
+    if (found) break;
+  }
+  const purchase = (data.purchase || []).map((x) => ({ ...outDiv, rmrk: String(x.rmrk || "").slice(0, 200), prc: Number(x.prc) || 0 }));
+
+  const GRADES = ["전무", "상무", "이사", "부장", "차장", "과장", "대리", "사원"];
+  const lbcst = (div) => (data.labor?.[div] || []).map((x) => ({
+    resdngDiv: div, lbcstDiv: `PD0${GRADES.indexOf(x.grade) + 1}`, mpCnt: Number(x.mpCnt) || 0, totalMm: Number(x.totalMm) || 0, untpc: Number(x.untpc) || 0,
+  })).filter((x) => x.lbcstDiv !== "PD00");
+
+  const replaced = [];
+  if ((P.prchssDataP801 || []).some((x) => x.rmrk || x.prc)) replaced.push("외주 용역");
+  if ((L.lbcstDataPE01 || []).length || (L.lbcstDataPE02 || []).length) replaced.push("인건비");
+  if ((E.expensData || []).some((x) => x.rmrk || x.prc)) replaced.push("경비");
+
+  // 수주금액: 숫자칸 onChange로 넣어야 매출금액(salesPrc)도 함께 바뀐다
+  if (Number.isFinite(data.meta?.amount)) {
+    const input = document.querySelector('input[name="bsndvlPrc"]');
+    let changed = false;
+    for (let f = fiberOf(input), i = 0; f && i < 15; f = f.return, i++) {
+      const p = f.memoizedProps;
+      if (p && typeof p.onChange === "function" && typeof f.type !== "string") {
+        const v = Math.round(data.meta.amount);
+        p.onChange({ value: v, target: { name: "bsndvlPrc", value: v }, syntheticEvent: new Event("change"), nativeEvent: new Event("change") });
+        changed = true;
+        break;
+      }
+    }
+    if (!changed) warnings.push("수주금액 칸을 찾지 못했습니다. 직접 입력하세요.");
+    await sleep(300);
+  }
+  if (data.memo && !formHook.memoizedState.appdReqCont) formHook.queue.dispatch((prev) => ({ ...prev, appdReqCont: prev.appdReqCont || data.memo }));
+  P.setPrchssDataP801(purchase.length ? purchase : [{ prchssDiv: null, prchssDtlDiv: null, prchssDtlDivNm: null, rmrk: null, prc: 0 }]);
+  L.setLbcstDataPE01(lbcst("PE01"));
+  L.setLbcstDataPE02(lbcst("PE02"));
+  E.setExpensData(expensData);
+  await sleep(1200);
+
+  // 화면이 다시 계산한 합계를 읽어 엑셀과 비교
+  items = itemsOf(rootOf() || root);
+  const sums = {
+    sales: items.RequestExecBgtSalesPrcItem?.salesPrc,
+    purchase: items.RequestExecBgtSalesPrcItem?.prchssDataSum,
+    labor: items.RequestExecBgtLbcstPrcItem?.lbcstAllSum,
+    expenses: items.RequestExecBgtExpensesSumPrcItem?.expensesAllSum,
+    profit: items.RequestExecBgtProfitPrcItem?.profitPrc,
+  };
+  const want = {
+    purchase: purchase.reduce((s, x) => s + x.prc, 0),
+    labor: [...lbcst("PE01"), ...lbcst("PE02")].reduce((s, x) => s + x.totalMm * x.untpc, 0),
+    expenses: expensData.reduce((s, x) => s + x.prc, 0),
+  };
+  const label = { purchase: "매입합계", labor: "인건비 합계", expenses: "경비 합계" };
+  for (const k of Object.keys(want)) {
+    if (Number.isFinite(Number(sums[k])) && Math.abs(Number(sums[k]) - want[k]) > 1) warnings.push(`${label[k]}가 화면 ${nf.format(sums[k])}원 / 엑셀 ${nf.format(Math.round(want[k]))}원으로 다릅니다.`);
+  }
+  const fmt = (v) => (Number.isFinite(Number(v)) ? `${nf.format(Math.round(Number(v)))}원` : "-");
+  return {
+    ok: true,
+    message: `실행예산을 입력했습니다.\n` +
+      `- 매출(수주)금액 ${fmt(sums.sales)}\n- 매입합계 ${fmt(sums.purchase)} (외주 용역 ${purchase.length}건)\n` +
+      `- 인건비 합계 ${fmt(sums.labor)} (상주 ${lbcst("PE01").length}·비상주 ${lbcst("PE02").length}개 직급)\n` +
+      `- 경비 합계 ${fmt(sums.expenses)} (${expensData.length}개 항목)\n- 실행(손)이익 ${fmt(sums.profit)}` +
+      (replaced.length ? `\n\n화면에 있던 ${replaced.join("·")} 내용은 엑셀 내용으로 바꿨습니다.` : "") +
+      (warnings.length ? `\n\n확인 필요:\n- ${warnings.join("\n- ")}` : ""),
+    sums,
+  };
+ } catch (e) {
+  return { ok: false, message: `실행예산 입력 중 오류: ${e.message}\n${(e.stack || "").split("\n").slice(0, 3).join("\n")}` };
  }
 }
 
