@@ -62,7 +62,13 @@ function layout(ctx, slip, draw) {
 
   // 확인 문구 · 회사명
   y += 16;
-  if (slip.confirm) { text(slip.confirm, W - PAD, y + 9, `14px ${FONT}`, C.muted, "right"); y += 30; }
+  if (slip.confirm) {
+    // 긴 안내 문구(하이패스 이용내역 등)는 폭에 맞춰 줄바꿈
+    ctx.font = `14px ${FONT}`;
+    const cl = wrap(ctx, slip.confirm, W - PAD * 2);
+    cl.forEach((ln, i) => text(ln, W - PAD, y + 9 + i * 20, `14px ${FONT}`, C.muted, "right"));
+    y += 30 + (cl.length - 1) * 20;
+  }
   const lines = slip.signLines || [];
   lines.forEach((ln, i) => text(ln, W - PAD, y + 12 + i * 24, `bold 15px ${FONT}`, C.text, "right"));
   y += lines.length * 24 + PAD;

@@ -1,7 +1,7 @@
 import { ACCOUNTS, MODELS, RELEASES_API, loadSettings, saveSettings, matchProjectFromFileName, modelInfo, costUSD } from "../lib/config.js";
 import { probeExpenseForm, fetchGroupwareMeta, fillExpenseRows, readExecBudgetScreen, fillExecBudget } from "../lib/gw-page.js";
 import { parseExecBudget } from "../lib/exec-budget.js";
-import { CARD_SITES, PLANNED_CARDS, cardSiteFor, cardSiteLoose, slipFileName } from "../lib/card-slip.js";
+import { CARD_SITES, PLANNED_CARDS, cardSiteFor, cardSiteLoose, slipFileName, hipassSlip } from "../lib/card-slip.js";
 import { renderSlipPng } from "../lib/slip-render.js";
 import { makeZip } from "../lib/zip.js";
 
@@ -683,6 +683,9 @@ $("#btnClear").onclick = () => {
 // 카드사 이용내역 탭에서 목록을 읽고(lib/card-slip.js), 고른 건의 매출전표를 PNG로 그려(lib/slip-render.js) 내려받는다.
 const cs = { site: null, tabId: null, rows: [], picked: new Set(), status: {}, cache: new Map(), sent: new Set(), busy: false };
 const csKey = (r) => `${r.idx}|${r.approvalNo}`;
+// 그림으로 만들 수 있는 건: 매출전표가 있는 건 + 후불 하이패스(목록 내용으로 직접 그림)
+const csCan = (r) => r.hasSlip || r.kind === "hipass";
+const isHipass = (r) => r.kind === "hipass";
 const CS_STATUS = { work: ["가져오는 중…", ""], ok: ["완료", "ok"], err: ["오류", "err"] };
 
 async function cardSiteTab() {
@@ -764,15 +767,18 @@ function renderSlips() {
     const k = csKey(r);
     const st = cs.status[k];
     const [stText, stCls] = st ? CS_STATUS[st.kind] : ["", ""];
-    return `<li class="${cs.picked.has(k) ? "picked" : ""}${r.hasSlip ? "" : " disabled"}">` +
-      `<input type="checkbox" class="pick" data-k="${escapeHtml(k)}"${cs.picked.has(k) ? " checked" : ""}${r.hasSlip && !cs.busy ? "" : " disabled"}>` +
-      `<div class="sMain"><div class="sName" title="${escapeHtml(r.merchant)}">${escapeHtml(r.merchant || "(가맹점 없음)")}</div>` +
-      `<small>${escapeHtml(fmtDate(r.date, r.time))}${r.state ? ` · ${escapeHtml(r.state)}` : ""}${r.hasSlip ? "" : " · 매출전표 없음"}</small>` +
+    // 후불 하이패스는 매출전표가 없어 "하이패스" 표시와 구간(출발→도착)을 보여 주고, 목록 내용으로 이용내역 그림을 만든다
+    const route = isHipass(r) ? [r.fromPlace, r.toPlace].filter(Boolean).join(" → ") : "";
+    const name = route || r.merchant || "(가맹점 없음)";
+    return `<li class="${cs.picked.has(k) ? "picked" : ""}${csCan(r) ? "" : " disabled"}">` +
+      `<input type="checkbox" class="pick" data-k="${escapeHtml(k)}"${cs.picked.has(k) ? " checked" : ""}${csCan(r) && !cs.busy ? "" : " disabled"}>` +
+      `<div class="sMain"><div class="sName" title="${escapeHtml(name)}">${isHipass(r) ? `<span class="sTag" title="카드사 매출전표가 없어 이용내역으로 그림을 만듭니다">하이패스</span>` : ""}${escapeHtml(name)}</div>` +
+      `<small>${escapeHtml(fmtDate(r.date, r.time))}${r.state ? ` · ${escapeHtml(r.state)}` : ""}${csCan(r) ? "" : " · 매출전표 없음"}</small>` +
       (st ? ` <span class="sState ${stCls}" title="${escapeHtml(st.msg || "")}">${escapeHtml(stText)}${st.kind === "err" && st.msg ? `: ${escapeHtml(st.msg)}` : ""}</span>` : "") +
       `</div><div class="sAmt">${fmt.format(r.amount)}원</div></li>`;
   }).join("");
   const n = cs.picked.size;
-  const selectable = cs.rows.filter((r) => r.hasSlip).length;
+  const selectable = cs.rows.filter(csCan).length;
   $("#slipActions").hidden = !cs.rows.length;
   $("#btnSlipDownload").textContent = `PNG 다운로드 (${n})`;
   $("#btnSlipToReceipt").textContent = `카드영수증 탭으로 보내기 (${n})`;
@@ -789,7 +795,7 @@ $("#slipList").addEventListener("change", (e) => {
   renderSlips();
 });
 $("#slipAll").addEventListener("change", (e) => {
-  cs.picked = new Set(e.target.checked ? cs.rows.filter((r) => r.hasSlip).map(csKey) : []);
+  cs.picked = new Set(e.target.checked ? cs.rows.filter(csCan).map(csKey) : []);
   renderSlips();
 });
 
@@ -813,7 +819,7 @@ $("#btnSlipList").onclick = async () => {
     if (!result?.ok) throw new Error(result?.error || "목록을 읽지 못했습니다.");
     if (!result.rows) throw new Error("목록을 끝까지 펼치지 못했습니다. 카드사 화면을 새로고침해 다시 조회한 뒤 눌러주세요.");
     Object.assign(cs, { site, tabId: tab.id, rows: result.rows, status: {}, cache: new Map(), sent: new Set() });
-    cs.picked = new Set(result.rows.filter((r) => r.hasSlip).map(csKey));
+    cs.picked = new Set(result.rows.filter(csCan).map(csKey));
     const sum = result.rows.reduce((a, r) => a + r.amount, 0);
     if (total && result.rows.length < total) {
       setCsMsg(`카드사 화면의 전체 ${total}건 중 ${result.rows.length}건만 불러왔습니다. 카드사 화면을 새로고침해 다시 조회한 뒤 목록 불러오기를 다시 누르세요.`, "status warn");
@@ -834,10 +840,12 @@ async function eachPickedSlip(verb, action, skip = () => false) {
   const targets = cs.rows.filter((r) => cs.picked.has(csKey(r)) && !skip(csKey(r)));
   if (!targets.length) return 0;
   cs.busy = true;
-  let done = 0, failed = 0, timeouts = 0, stopped = "";
+  let done = 0, failed = 0, timeouts = 0, stopped = "", tabGone = false;
   try {
     for (const [i, r] of targets.entries()) {
       const k = csKey(r);
+      // 카드사 탭이 끊긴 뒤에는 매출전표 건만 건너뛰고, 목록 값으로 만드는 하이패스 건은 계속 만든다
+      if (tabGone && !isHipass(r)) { cs.status[k] = { kind: "err", msg: "카드사 탭을 확인하세요" }; failed++; continue; }
       cs.status[k] = { kind: "work" };
       setCsMsg(`${verb} 중… ${i + 1}/${targets.length}`);
       setCsProgress(i, targets.length, "");
@@ -845,9 +853,14 @@ async function eachPickedSlip(verb, action, skip = () => false) {
       try {
         let got = cs.cache.get(k);
         if (!got) {
-          const res = await runInCard(cs.site.fetch, [r]);
-          if (!res?.ok) { const e = new Error(res?.error || "매출전표를 읽지 못했습니다."); e.timeout = !!res?.timeout; throw e; }
-          got = { blob: await renderSlipPng(res.slip), name: slipFileName(cs.site.name, res.slip) };
+          let slip;
+          if (isHipass(r)) slip = hipassSlip(cs.site.name, r); // 매출전표가 없어 목록 내용으로 그림
+          else {
+            const res = await runInCard(cs.site.fetch, [r]);
+            if (!res?.ok) { const e = new Error(res?.error || "매출전표를 읽지 못했습니다."); e.timeout = !!res?.timeout; throw e; }
+            slip = res.slip;
+          }
+          got = { blob: await renderSlipPng(slip), name: slipFileName(cs.site.name, slip) };
           cs.cache.set(k, got);
         }
         await action(got.blob, got.name, k);
@@ -857,8 +870,8 @@ async function eachPickedSlip(verb, action, skip = () => false) {
       } catch (err) {
         cs.status[k] = { kind: "err", msg: err.message };
         failed++;
-        // 탭이 없거나, 연속 시간 초과(대개 카드사 로그인 만료)면 나머지도 실패하므로 중단
-        if (/탭이 닫혔거나/.test(err.message)) { stopped = "카드사 탭을 확인하세요"; break; }
+        // 탭이 없으면 남은 매출전표 건은 건너뛰고(하이패스 건은 계속), 연속 시간 초과(대개 카드사 로그인 만료)면 중단
+        if (/탭이 닫혔거나/.test(err.message)) { stopped = "카드사 탭을 확인하세요"; tabGone = true; continue; }
         if (err.timeout && ++timeouts >= 2) { stopped = "카드사 로그인 시간이 끝났는지 확인하세요. 로그인연장만 했다면 같은 버튼을 다시 누르고, 다시 로그인·조회했다면 목록 불러오기부터 하세요"; break; }
       }
       setCsProgress(i + 1, targets.length, "");
@@ -903,7 +916,8 @@ $("#btnSlipDownload").onclick = async () => {
     } else {
       const days = files.map((f) => f.name.split("_")[1]).filter((d) => /^\d{8}$/.test(d)).sort();
       const range = days.length ? `_${days[0]}${days.at(-1) !== days[0] ? `-${days.at(-1)}` : ""}` : "";
-      const zipName = `${cs.site.name}_매출전표${range}_${files.length}건.zip`;
+      const allHipass = cs.rows.filter((r) => cs.picked.has(csKey(r))).every(isHipass);
+      const zipName = `${cs.site.name}_${allHipass ? "하이패스이용내역" : "매출전표"}${range}_${files.length}건.zip`;
       setCsProgress(0, 0, "ZIP으로 묶는 중");
       await saveDownload(await makeZip(files), zipName);
       setCsMsg(`${text} ZIP 파일 하나(${zipName})로 저장을 시작했습니다(다운로드 폴더의 카드매출전표 폴더 — 저장 창에서 취소했다면 저장되지 않습니다). 압축을 풀면 건별 PNG가 나옵니다.`, cls);

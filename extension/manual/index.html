@@ -1,4 +1,4 @@
-<!doctype html><html lang="ko"><head><meta charset="utf-8"><title>UTHub 카드 영수증 등록 도우미 사용 매뉴얼 v0.7.3</title><style>
+<!doctype html><html lang="ko"><head><meta charset="utf-8"><title>UTHub 카드 영수증 등록 도우미 사용 매뉴얼</title><style>
 @page { size: A4; margin: 16mm 15mm 16mm; }
 @page :first { margin: 0; }
 :root { --navy:#13132d; --blue:#144194; --sky:#36a9e1; --orange:#f39200; --green:#94c11e; --ink:#3d3c3c; --ink2:#1d1d1b; --muted:#706f6f; --line:#dadada; }
@@ -41,11 +41,11 @@ figure img { max-height: none; }
 @media print { .appbar { position: static; } }</style></head><body><header class="appbar"><svg viewBox="-50 -50 100 100" width="30" height="30">
   <g stroke-width="9" stroke-linecap="butt">
   <line x1="-30" y1="-40" x2="30" y2="40" stroke="#f39200"/><line x1="30" y1="-40" x2="-30" y2="40" stroke="#94c11e"/>
-  <line x1="0" y1="-48" x2="0" y2="48" stroke="#36a9e1"/><line x1="-48" y1="0" x2="48" y2="0" stroke="#36a9e1"/></g></svg><strong>UTHub 카드 영수증 등록 도우미</strong><span>사용 매뉴얼</span><b class="v">v0.7.3</b></header>
+  <line x1="0" y1="-48" x2="0" y2="48" stroke="#36a9e1"/><line x1="-48" y1="0" x2="48" y2="0" stroke="#36a9e1"/></g></svg><strong>UTHub 카드 영수증 등록 도우미</strong><span>사용 매뉴얼</span><b class="v" id="appVer"></b></header>
 <main><p>카드영수증 이미지를 넣으면 Claude가 지출일·금액·지출 유형을 읽어 UTHub 지급품의(개인·법인) 화면에 영수증 수만큼 자동 입력하는 크롬 확장 프로그램입니다. 사용자는 프로젝트를 확인하고 완료(요청)만 누르면 됩니다. 결재선(합의자·승인자·수신자)은 설정에 한 번 저장해 두면 자동으로 들어갑니다.</p>
 <h2>1. 배포 방식</h2>
-<p>설치 파일은 <strong>사내 게시판</strong>에 올려 배포하고, 업데이트만 <strong>GitHub</strong>를 씁니다. 각 PC는 GitHub를 1시간마다 확인해 새 버전을 자동으로 설치합니다.</p>
-<table><thead><tr><th>구성 요소</th><th>하는 일</th><th>위치</th></tr></thead><tbody><tr><td>GitHub Release</td><td>업데이트용 ZIP, 설치 ZIP, 스크립트 보관</td><td><a href="https://github.com/yuseungil-a11y/utinfo_gw_receipt/releases/latest">최신 Release</a></td></tr><tr><td>설치 파일(exe)</td><td>PC당 1회: 더블클릭 → 설치와 자동 업데이트 등록</td><td>사내 게시판</td></tr><tr><td>update.ps1</td><td>1시간마다와 로그인 시: 새 버전이면 받아서 설치 폴더 교체</td><td><code>C:\UTGwReceipt</code></td></tr><tr><td>확장 프로그램</td><td>크롬 시작 시 새 버전 확인(아이콘에 UP 표시), 상단 '지금 업데이트' 버튼, 30분마다 설치 폴더 버전 확인 후 스스로 다시 로드</td><td>크롬</td></tr></tbody></table>
+<p>설치 파일은 <strong><a href="http://pms.utinfo.co.kr:1177/redmine/boards/117/topics/1199" target="_blank" rel="noopener">사내 게시판</a></strong>에 올려 배포하고, 업데이트만 <strong>GitHub</strong>를 씁니다. 각 PC는 GitHub를 1시간마다 확인해 새 버전을 자동으로 설치합니다.</p>
+<table><thead><tr><th>구성 요소</th><th>하는 일</th><th>위치</th></tr></thead><tbody><tr><td>GitHub Release</td><td>업데이트용 ZIP, 설치 ZIP, 스크립트 보관</td><td><a href="https://github.com/yuseungil-a11y/utinfo_gw_receipt/releases/latest">최신 Release</a></td></tr><tr><td>설치 파일(exe)</td><td>PC당 1회: 더블클릭 → 설치와 자동 업데이트 등록</td><td><a href="http://pms.utinfo.co.kr:1177/redmine/boards/117/topics/1199" target="_blank" rel="noopener">사내 게시판</a></td></tr><tr><td>update.ps1</td><td>1시간마다와 로그인 시: 새 버전이면 받아서 설치 폴더 교체</td><td><code>C:\UTGwReceipt</code></td></tr><tr><td>확장 프로그램</td><td>크롬 시작 시 새 버전 확인(아이콘에 UP 표시), 상단 '지금 업데이트' 버튼, 30분마다 설치 폴더 버전 확인 후 스스로 다시 로드</td><td>크롬</td></tr></tbody></table>
 <ul>
 <li>업데이트 후에도 설치 폴더가 같아서 API 키 등 설정이 그대로 유지됩니다.
 </li>
@@ -54,7 +54,7 @@ figure img { max-height: none; }
 <h2>2. 설치 (직원용, PC당 1회)</h2>
 <p>게시판의 설치 파일로 한 번만 설치하면 이후 업데이트는 자동입니다. 관리자 권한은 필요 없고 5분이면 끝납니다.</p>
 <ol>
-<li>게시판에서 <code>유티허브 영수증 등록 도우미 윈도우 설치 v&lt;버전&gt;.exe</code>를 내려받아 <strong>더블클릭</strong>합니다.
+<li><a href="http://pms.utinfo.co.kr:1177/redmine/boards/117/topics/1199" target="_blank" rel="noopener">사내 게시판</a>에서 <code>유티허브 영수증 등록 도우미 윈도우 설치 v&lt;버전&gt;.exe</code>를 내려받아 <strong>더블클릭</strong>합니다.
 </li>
 <li>"Windows의 PC 보호" 창이 뜨면 <strong>추가 정보</strong> → <strong>실행</strong>을 누릅니다(사내 프로그램이라 서명이 없어 나오는 안내).
 </li>
@@ -78,7 +78,7 @@ figure img { max-height: none; }
 <h3>맥북(macOS) 설치</h3>
 <p>맥북 설치 zip에 맥용 스크립트가 들어 있습니다. 설치 후 자동 업데이트와 <strong>지금 업데이트</strong> 버튼도 윈도우와 같이 동작합니다.</p>
 <ol>
-<li>게시판의 맥북 설치 파일 <code>유티허브 영수증 등록 도우미 맥북 설치 v&lt;버전&gt;.zip</code>을 내려받아 더블클릭해 압축을 풉니다.
+<li><a href="http://pms.utinfo.co.kr:1177/redmine/boards/117/topics/1199" target="_blank" rel="noopener">사내 게시판</a>의 맥북 설치 파일 <code>유티허브 영수증 등록 도우미 맥북 설치 v&lt;버전&gt;.zip</code>을 내려받아 더블클릭해 압축을 풉니다.
 </li>
 <li><strong>터미널</strong>(Cmd+Space로 Spotlight를 열고 '터미널' 검색)을 열고 <code>bash </code> (뒤에 한 칸 띄움)를 입력한 뒤, 풀린 폴더의 <code>install-mac.sh</code> 파일을 터미널 창에 끌어다 놓고 Enter를 누릅니다.
 </li>
@@ -259,7 +259,7 @@ figure img { max-height: none; }
 <ol>
 <li>사이드패널 위쪽 메뉴에서 <strong>카드 매출전표</strong>를 누르고, 그 아래 카드사 버튼 중 <strong>삼성카드</strong>를 누릅니다. 삼성카드 이용내역 화면(카드이용/취소/매출전표내역)이 새 탭으로 열립니다(이미 열려 있으면 그 탭으로 이동). 로그인한 뒤 기간을 정해 <strong>조회</strong>합니다. 지금 보고 있는 화면의 카드사는 버튼에 ●로, 버튼 아래에 "지금 화면: 삼성카드 이용내역 ✓"로 표시됩니다. 아직 지원하지 않는 카드사는 "준비중"으로 흐리게 보입니다. 카드사 홈페이지에서 직접 이용내역 화면으로 가도 사이드패널이 <strong>카드 매출전표</strong> 메뉴로 자동으로 바뀝니다.
 </li>
-<li>사이드패널의 <strong>목록 불러오기</strong>를 누릅니다. 카드사 화면의 "더보기"를 끝까지 대신 눌러 조회된 건을 모두 가져오며, 진행률 막대에 "40 / 47 (85%)"처럼 진행 상황이 보입니다. 카드사 화면이 10건씩만 주기 때문에 10건마다 약 0.5초 걸립니다(50건이면 약 2~3초). 다 불러오면 건수와 합계가 표시되고, 매출전표가 있는 건은 모두 체크된 상태가 됩니다("매출전표 없음" 건은 고를 수 없음).
+<li>사이드패널의 <strong>목록 불러오기</strong>를 누릅니다. 카드사 화면의 "더보기"를 끝까지 대신 눌러 조회된 건을 모두 가져오며, 진행률 막대에 "40 / 47 (85%)"처럼 진행 상황이 보입니다. 카드사 화면이 10건씩만 주기 때문에 10건마다 약 0.5초 걸립니다(50건이면 약 2~3초). 다 불러오면 건수와 합계가 표시되고, 매출전표가 있는 건과 후불 하이패스 건은 모두 체크된 상태가 됩니다("매출전표 없음" 건은 고를 수 없음).
 </li>
 <li>내려받을 건만 체크해 남깁니다. <strong>전체 선택</strong>으로 한 번에 켜거나 끌 수 있습니다.
 </li>
@@ -285,13 +285,22 @@ figure img { max-height: none; }
 </li>
 <li>작업 중에는 카드사 탭을 닫거나 다른 화면으로 옮기지 않습니다. 옮기면 "카드사 이용내역 탭이 닫혔거나 다른 화면으로 바뀌었습니다" 오류가 납니다.
 </li></ul>
+<p><strong>후불 하이패스 통행료</strong>: 삼성카드 이용내역 화면의 조회구분에서 <strong>후불 하이패스</strong>를 골라 조회한 뒤 같은 순서(목록 불러오기 → PNG 다운로드 또는 카드영수증 탭으로 보내기)로 쓰면 됩니다.</p>
+<ul>
+<li>카드사가 하이패스 건에는 매출전표를 주지 않으므로, 이용내역 화면에 나온 내용(이용일자, 출발지·도착지와 시간, 이용금액, 결제일)으로 <strong>"하이패스 이용내역"</strong> 그림을 만듭니다. 그림 아래에 "카드사 매출전표가 아닙니다"라고 적혀 있습니다.
+</li>
+<li>목록에서 하이패스 건은 초록색 <strong>하이패스</strong> 표시와 함께 "서울 → 동김천"처럼 구간이 보입니다. 카드사 화면을 다시 읽지 않아 매출전표보다 빠릅니다.
+</li>
+<li>파일 이름은 <code>삼성카드_날짜_시간_하이패스 출발지-도착지_금액원.png</code>(시간은 도착 시각), 하이패스 건만 여러 개 고르면 ZIP 이름은 <code>삼성카드_하이패스이용내역_첫날-마지막날_N건.zip</code>입니다.
+</li></ul>
 <h2>6. 문제 해결</h2>
 <p>대부분은 화면 새로고침과 목록 다시 불러오기로 해결됩니다.</p>
 <table><thead><tr><th>증상</th><th>원인</th><th>조치</th></tr></thead><tbody><tr><td>"그룹웨어에 입력" 버튼이 회색</td><td>분석이 끝난 영수증이 없음</td><td>영수증을 넣고 <strong>분석</strong>부터 다시</td></tr><tr><td>"API 키가 올바르지 않습니다 (401)"</td><td>키 오타 또는 폐기된 키</td><td>설정에서 키를 다시 붙여넣기, 안 되면 3장 절차로 새 키 발급</td></tr><tr><td>"요청 한도 초과 (429)"</td><td>단시간에 많은 요청 또는 월 한도 도달</td><td>잠시 후 분석 다시. 계속되면 배포 담당자에게 문의</td></tr><tr><td>"지출 유형을 그룹웨어에서 불러오지 않음"</td><td>대분류·소분류 목록이 없음</td><td>UTHub 탭을 열고 ⚙ 설정 → <strong>그룹웨어에서 불러오기</strong> 후, 대분류·소분류를 직접 고르거나 ✕로 지우고 다시 넣어 분석</td></tr><tr><td>"UTHub 탭을 연 상태에서 눌러주세요"</td><td>현재 보고 있는 탭이 UTHub가 아님</td><td>지급품의 화면 탭을 누른 뒤 다시 시도</td></tr><tr><td>"화면 state를 찾지 못했습니다"</td><td>지급품의(개인·법인) 화면이 아니거나 그룹웨어 화면이 바뀜</td><td>화면 F5 후 다시. 계속되면 GitHub Issues에 메시지 캡처와 함께 등록</td></tr><tr><td>프로젝트가 목록에 없음</td><td>목록을 불러온 뒤 새로 생긴 프로젝트</td><td><strong>그룹웨어에서 불러오기</strong> 다시</td></tr><tr><td>확장 프로그램이 목록에서 사라짐</td><td>설치한 폴더를 지웠거나 옮김</td><td>2장 설치(설치 exe)를 다시. API 키도 다시 입력</td></tr><tr><td>"지금 업데이트"를 눌러도 반응 없음</td><td>설치 프로그램 없이 압축을 푼 폴더를 크롬에 직접 불러옴(세부정보의 로드 위치로 확인)</td><td>로드 위치가 UTGwReceipt 폴더가 아닐 때만: 2장대로 설치 exe 실행 → 크롬에서 기존 도우미 삭제 → 설치 창이 알려준(클립보드에 복사된) 폴더를 다시 불러오기. UTGwReceipt 폴더면 정상이므로 삭제하지 말고 기다림</td></tr><tr><td>update.log 파일이 안 보임</td><td>탐색기가 파일 확장명을 숨김(update.log와 update.ps1이 둘 다 update로 보임)</td><td>흰 문서 아이콘의 update를 열거나, Win+R → <code>notepad C:\UTGwReceipt\update.log</code></td></tr><tr><td>사이드패널 맨 위에 "압축을 푼 폴더에서 실행 중" 빨간 경고</td><td>게시판 zip을 푼 폴더(다운로드 폴더 등)를 크롬에 직접 불러옴 — 자동 업데이트가 반영되지 않음</td><td>경고의 안내대로 설치 프로그램으로 설치 → 크롬에서 이 도우미 삭제 → 설치 폴더(윈도우 <code>C:\UTGwReceipt\gw-receipt-helper</code>, 맥 <code>~/Library/Application Support/UTGwReceipt/gw-receipt-helper</code>) 다시 불러오기. API 키·결재선 다시 입력</td></tr><tr><td>"카드사 이용내역 화면을 연 탭에서 눌러주세요"</td><td>지금 보고 있는 탭이 삼성카드 사이트가 아님</td><td>삼성카드 이용내역 화면 탭을 누른 뒤 <strong>목록 불러오기</strong> 다시</td></tr><tr><td>"삼성카드 이용내역 화면으로 이동해서 눌러주세요"</td><td>삼성카드 사이트지만 이용내역(카드이용/취소/매출전표내역) 화면이 아님</td><td>이용내역 → 카드이용/취소/매출전표내역에서 조회한 뒤 다시</td></tr><tr><td>"삼성카드에 로그인한 뒤 다시 눌러주세요"</td><td>카드사에 로그인하지 않았거나 로그인이 끝남</td><td>로그인 후 이용내역을 조회하고 다시</td></tr><tr><td>매출전표 "시간 초과" / "더보기가 응답하지 않습니다"</td><td>카드사 로그인 시간이 끝남</td><td>로그인연장만 했으면 같은 버튼을 다시, 다시 로그인·조회했으면 <strong>목록 불러오기</strong>부터</td></tr><tr><td>"전체 N건 중 M건만 불러왔습니다"</td><td>카드사 화면이 목록을 끝까지 주지 않음</td><td>카드사 화면 F5 → 다시 조회 → <strong>목록 불러오기</strong></td></tr><tr><td>PNG마다 저장 창이 뜸</td><td>크롬 설정 "다운로드 전에 각 파일의 저장 위치 확인"이 켜져 있음</td><td>여러 건을 한 번에 고르면 ZIP 하나로 저장되어 창이 한 번만 뜸. 창을 아예 없애려면 크롬 설정 → 다운로드에서 그 항목을 끔(다른 사이트 다운로드에도 적용됨)</td></tr></tbody></table>
-<p>지금 쓰는 버전은 사이드패널 제목 옆(예: v0.7.3)에 표시됩니다. 새 버전이 반영되지 않으면 <code>C:\UTGwReceipt\update.log</code>의 마지막 줄을 확인합니다. "최신 상태"나 "업데이트 완료"면 정상이고, "오류"면 그 내용을 GitHub Issues에 등록합니다.</p>
+<p>지금 쓰는 버전은 사이드패널 제목 옆(예: v0.10.0)에 표시됩니다. 새 버전이 반영되지 않으면 <code>C:\UTGwReceipt\update.log</code>의 마지막 줄을 확인합니다. "최신 상태"나 "업데이트 완료"면 정상이고, "오류"면 그 내용을 GitHub Issues에 등록합니다.</p>
 <p>해결되지 않으면 사이드패널에서 우클릭 → <strong>검사</strong> → Console 탭을 캡처해 GitHub Issues에 등록합니다.</p>
 <h2>7. 보안·비용 유의사항</h2>
 <p>영수증 이미지는 분석을 위해 Anthropic(Claude) API로 전송되므로, 전사 배포 전에 사내 개인정보·보안 담당자의 확인을 받는 것을 권장합니다.</p>
 <table><thead><tr><th>항목</th><th>내용</th></tr></thead><tbody><tr><td>외부로 나가는 것</td><td>영수증 이미지(카드번호 일부·가맹점·금액 포함), 지출 유형 목록, 분류 힌트. 'Claude 프로젝트 추천 사용'이 켜져 있으면(기본) 내 프로젝트 목록(ID·이름·별칭)과 프로젝트 힌트도 전송</td></tr><tr><td>외부로 나가지 않는 것</td><td>전체 프로젝트 목록, 그룹웨어 로그인 정보, 승인자·수신자 정보 (추천을 끄면 프로젝트 정보는 전송하지 않음)</td></tr><tr><td>API 키 저장 위치</td><td>각 PC의 크롬 확장 저장소(암호화되지 않음). 공용 PC에는 설치하지 않습니다</td></tr><tr><td>카드사 사이트 접근</td><td>카드 매출전표 메뉴는 사용자가 로그인한 삼성카드 이용내역 화면에서만 동작합니다. 읽은 매출전표는 PC 안에서 PNG로 만들어 저장할 뿐 외부로 보내지 않습니다(카드영수증 탭으로 보내 분석할 때만 위 영수증 이미지처럼 Claude로 전송). 카드사 로그인 정보는 다루지 않습니다</td></tr><tr><td>그룹웨어 접근</td><td>사용자가 로그인한 UTHub 탭에서만 동작하며, 최종 요청은 사용자가 직접 누릅니다</td></tr><tr><td>비용</td><td>사이드패널에 영수증별 실제 비용($)과 합계가 표시됩니다. 대략 Opus 5.5 기준 영수증 1장당 $0.01~0.03, Haiku 4.5는 그 수 분의 1, Fable 5.1은 약 2.5배</td></tr></tbody></table>
 <p>비용은 Anthropic Console의 사용량 화면에서 키별로 확인할 수 있고, 월 한도를 걸어 두면 초과 사용을 막을 수 있습니다.</p>
-<p><strong>설치·업데이트가 PC에 만드는 것</strong>: 설치 폴더 <code>C:\UTGwReceipt</code>, 작업 스케줄러 <code>UTGwReceipt-AutoUpdate</code>(1시간마다·로그인 시), 현재 사용자 레지스트리 <code>HKCU\Software\Classes\utgwr-update</code>('지금 업데이트' 버튼용). 확장 프로그램은 새 버전 확인을 위해 GitHub API에 접속합니다. 자동 업데이트는 GitHub Release의 파일을 서명 확인 없이 실행하므로, 배포 담당자는 GitHub 계정에 2단계 인증을 켜 두어야 합니다.</p></main></body></html>
+<p><strong>설치·업데이트가 PC에 만드는 것</strong>: 설치 폴더 <code>C:\UTGwReceipt</code>, 작업 스케줄러 <code>UTGwReceipt-AutoUpdate</code>(1시간마다·로그인 시), 현재 사용자 레지스트리 <code>HKCU\Software\Classes\utgwr-update</code>('지금 업데이트' 버튼용). 확장 프로그램은 새 버전 확인을 위해 GitHub API에 접속합니다. 자동 업데이트는 GitHub Release의 파일을 서명 확인 없이 실행하므로, 배포 담당자는 GitHub 계정에 2단계 인증을 켜 두어야 합니다.</p></main><script src="manual.js"></script>
+</body></html>

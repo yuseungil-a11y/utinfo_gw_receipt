@@ -4,6 +4,9 @@
 // 페이지 함수(list/fetch/cleanup)는 chrome.scripting.executeScript로 그 카드사 탭의 MAIN world에서 실행되므로
 // 바깥 변수·import를 쓰지 않고 함수 하나로 완결돼야 한다.
 //
+// 후불 하이패스 이용내역(조회구분 "후불 하이패스")은 카드사가 매출전표를 주지 않는다. 목록의 출발지·도착지·결제일로
+// "하이패스 이용내역" 그림을 직접 만든다(hipassSlip) — 행의 kind가 "hipass"이고 카드사 화면을 다시 읽지 않는다.
+//
 // 매출전표 한 장(fetch 결과) 형식 — lib/slip-render.js가 이 형식을 그림으로 그린다:
 // { title, sections: [{ title, value, rows: [[항목, 값], ...] }], confirm, signLines: [..],
 //   merchant, date("YYYYMMDD"), time("HHMMSS"), amount(숫자), approvalNo }
@@ -50,6 +53,15 @@ export function samsungListSlips(maxMore = 1000) {
         return clean(li?.querySelector(".fl_r")?.textContent);
       };
       const amountTxt = clean(r.querySelector(".head .fl_r strong")?.textContent);
+      // 후불 하이패스: 상세에 출발지/시간·도착지/시간이 있다("서울/09:00:00"). 이용 시각은 도착(요금 낸) 시각
+      const from = detail("출발지/시간"), to = detail("도착지/시간");
+      const hipass = !!(from || to);
+      const split = (s) => {
+        const m = s.match(/^(.*)\/\s*(\d{1,2}:\d{2}(?::\d{2})?)\s*$/);
+        if (!m) return [clean(s.replace(/\/\s*$/, "")), ""]; // 시간이 없으면 끝의 "/"만 떼고 장소로
+        return [clean(m[1]), m[2].split(":").map((p) => p.padStart(2, "0")).concat("00").slice(0, 3).join("")]; // 9:05 → 090500
+      };
+      const [fromPlace, fromTime] = split(from), [toPlace, toTime] = split(to);
       // 상태 칸(취소 등) — "분할납부하기" 같은 버튼 글자는 빼고 읽는다
       const stateEl = r.querySelector(".head .state_area")?.cloneNode(true);
       stateEl?.querySelectorAll("button, a").forEach((b) => b.remove());
@@ -57,11 +69,12 @@ export function samsungListSlips(maxMore = 1000) {
         idx,
         merchant: clean(r.querySelector(".head .name")?.textContent),
         date: clean(r.querySelector(".head .td.first strong")?.textContent).replace(/\D/g, ""),
-        time: clean(r.querySelector(".head .td.second span:not(.hide)")?.textContent).replace(/\D/g, ""),
+        time: hipass ? (toTime || fromTime) : clean(r.querySelector(".head .td.second span:not(.hide)")?.textContent).replace(/\D/g, ""),
         amount: Number(amountTxt.replace(/[^\d-]/g, "")) || 0,
         state: clean(stateEl?.textContent),
         approvalNo: detail("승인번호"),
         hasSlip: [...r.querySelectorAll("button")].some((b) => /매출전표 보기/.test(b.textContent)),
+        ...(hipass ? { kind: "hipass", fromPlace, fromTime, toPlace, toTime, payDate: detail("결제일").replace(/\D/g, "") } : {}),
       };
     });
     return { ok: true, rows };
@@ -177,6 +190,37 @@ export function samsungCleanup() {
   clearTimeout(window.__gwrSlipTimer);
   document.getElementById("gwrSlipFrame")?.remove();
   return true;
+}
+
+/**
+ * 후불 하이패스 한 건(목록 행)을 매출전표 그림 형식으로 바꾼다. 카드사가 발행한 전표가 아니므로 그림 아래에 그렇게 적는다.
+ * 사이드패널에서 바로 실행한다(카드사 화면을 다시 읽지 않음).
+ */
+export function hipassSlip(siteName, row) {
+  const d = (s) => (s && s.length === 8 ? `${s.slice(0, 4)}.${s.slice(4, 6)}.${s.slice(6, 8)}` : s || "");
+  const t = (s) => (s ? `${s.slice(0, 2)}:${s.slice(2, 4)}:${s.slice(4, 6)}` : "");
+  const at = (place, time) => [place, t(time)].filter(Boolean).join(" / ");
+  const route = [row.fromPlace, row.toPlace].filter(Boolean).join(" → ");
+  const rows = [
+    ["이용일자", d(row.date)],
+    ["출발지 / 시간", at(row.fromPlace, row.fromTime)],
+    ["도착지 / 시간", at(row.toPlace, row.toTime)],
+    ["이용금액", `${Number(row.amount || 0).toLocaleString("ko-KR")}원`],
+    ["결제일", d(row.payDate)],
+    ["결제수단", `${siteName} 후불 하이패스`],
+  ].filter(([, v]) => v);
+  if (row.state) rows.push(["상태", row.state]);
+  return {
+    title: "하이패스 이용내역",
+    sections: [{ title: "이용구간", value: route || "하이패스", rows }],
+    confirm: `${siteName} 이용내역(후불 하이패스)으로 만든 그림이며, 카드사 매출전표가 아닙니다.`,
+    signLines: [],
+    merchant: route ? `하이패스 ${route.replace(/ → /g, "-")}` : "하이패스",
+    date: row.date || "",
+    time: row.time || "",
+    amount: row.amount || 0,
+    approvalNo: "",
+  };
 }
 
 // ---------- 카드사 목록 ----------

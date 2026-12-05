@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "UTHub 카드 영수증 등록 도우미",
-  "version": "0.9.4",
+  "version": "0.10.0",
   "description": "카드영수증 이미지를 Claude로 분석해 UTHub 지급품의(개인 D005·법인 D015) 화면에 입력하고, 실행예산 엑셀로 실행예산 품의(D016) 화면을 채우며, 카드사 홈페이지의 매출전표를 PNG로 내려받습니다.",
   "icons": {
     "16": "icons/icon16.png",

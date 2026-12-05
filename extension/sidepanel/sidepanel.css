@@ -155,4 +155,5 @@ table.budget tr.total th, table.budget tr.total td { font-weight: 600; }
 .slipList .sName { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .slipList .sAmt { white-space: nowrap; font-variant-numeric: tabular-nums; font-weight: 600; }
 .slipList .sState { font-size: 11px; }
+.slipList .sTag { display: inline-block; font-size: 10px; font-weight: 600; color: #fff; background: #0a7d5a; border-radius: 3px; padding: 0 4px; margin-right: 4px; vertical-align: 1px; }
 .slipList .sState.ok { color: var(--ok); } .slipList .sState.err { color: var(--err); }
