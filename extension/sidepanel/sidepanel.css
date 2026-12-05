@@ -124,3 +124,17 @@ table.budget tr.total th, table.budget tr.total td { font-weight: 600; }
 .portableBanner { margin: 0 0 10px; padding: 8px 10px; border: 1px solid #fca5a5; background: #fef2f2; color: #7f1d1d; border-radius: 8px; font-size: 12px; }
 .portableBanner ol { margin: 6px 0; padding-left: 18px; } .portableBanner li { margin: 3px 0; }
 .portableBanner code { font-size: 11px; word-break: break-all; }
+
+/* 카드 매출전표 다운로드 */
+.slipSteps { margin: 6px 0; padding-left: 18px; } .slipSteps li { margin: 2px 0; }
+.wipBox code { font-size: 11px; }
+.slipBar { align-items: center; margin: 8px 0 4px; }
+.slipList { list-style: none; padding: 0; margin: 4px 0 8px; display: grid; gap: 4px; }
+.slipList li { display: flex; gap: 6px; align-items: center; border: 1px solid var(--line); border-radius: 6px; padding: 5px 8px; background: var(--card); font-size: 12px; }
+.slipList li.picked { border-color: var(--accent); }
+.slipList li.disabled { opacity: .55; }
+.slipList .sMain { flex: 1; min-width: 0; }
+.slipList .sName { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.slipList .sAmt { white-space: nowrap; font-variant-numeric: tabular-nums; font-weight: 600; }
+.slipList .sState { font-size: 11px; }
+.slipList .sState.ok { color: var(--ok); } .slipList .sState.err { color: var(--err); } .slipList .sState.warn { color: var(--warn); }

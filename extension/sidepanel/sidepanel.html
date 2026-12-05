@@ -136,6 +136,27 @@
     </div>
   </div>
 
+  <div id="tab-cardslip" class="tabpane" hidden>
+    <div class="wipBox small">
+      카드사 홈페이지의 <b>매출전표</b>를 PNG 이미지로 내려받습니다. 지금은 <b>삼성카드</b>만 됩니다.
+      <ol class="slipSteps">
+        <li>삼성카드 홈페이지 로그인 → 이용내역 → <b>카드이용/취소/매출전표내역</b>에서 기간을 정해 조회</li>
+        <li>그 화면에서 <b>목록 불러오기</b> → 내려받을 건 체크 → <b>PNG 다운로드</b></li>
+      </ol>
+      파일은 다운로드 폴더의 <code>카드매출전표</code> 폴더에 저장됩니다. <b>카드영수증 탭으로 보내기</b>를 누르면 바로 분석할 수 있습니다.
+    </div>
+    <div class="toolbar slipBar">
+      <button id="btnSlipList">목록 불러오기</button>
+      <label class="check"><input type="checkbox" id="slipAll"> 전체 선택</label>
+    </div>
+    <p id="slipMsg" class="muted small"></p>
+    <ul id="slipList" class="slipList"></ul>
+    <div class="toolbar" id="slipActions" hidden>
+      <button id="btnSlipDownload" disabled>PNG 다운로드 (0)</button>
+      <button id="btnSlipToReceipt" class="ghost" disabled>카드영수증 탭으로 보내기 (0)</button>
+    </div>
+  </div>
+
   <template id="tplItem">
     <li class="item">
       <div class="head">

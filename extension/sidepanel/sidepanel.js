@@ -1,6 +1,8 @@
 import { ACCOUNTS, MODELS, RELEASES_API, loadSettings, saveSettings, matchProjectFromFileName, modelInfo, costUSD } from "../lib/config.js";
 import { probeExpenseForm, fetchGroupwareMeta, fillExpenseRows, readExecBudgetScreen, fillExecBudget } from "../lib/gw-page.js";
 import { parseExecBudget } from "../lib/exec-budget.js";
+import { cardSiteFor, cardSiteLoose, slipFileName } from "../lib/card-slip.js";
+import { renderSlipPng } from "../lib/slip-render.js";
 
 const MAX_IMAGE_EDGE = 1568; // 이 이상은 Claude가 어차피 축소하므로 미리 줄여 전송량 절감
 const MAX_IMAGE_BYTES = 4.5 * 1024 * 1024;
@@ -162,6 +164,8 @@ $("#btnSave").onclick = async () => {
 const FEATURES = [
   { id: "receipt", label: "카드영수증", docIds: ["D005", "D015"], status: "ready" },
   { id: "budget", label: "실행예산 품의", docIds: ["D016"], status: "ready" },
+  // 그룹웨어 화면 대신 카드사 이용내역 화면(lib/card-slip.js CARD_SITES)을 열면 자동 선택
+  { id: "cardslip", label: "카드 매출전표", docIds: [], title: "카드사 이용내역 화면에서 매출전표를 PNG로 내려받기", status: "ready" },
 ];
 let activeFeature = "receipt";
 
@@ -180,7 +184,7 @@ function showFeature(id) {
 
 function renderTabs() {
   $("#tabs").innerHTML = FEATURES.map((f) =>
-    `<button type="button" role="tab" data-tab="${f.id}" title="${f.docIds.join("·")} 화면">${escapeHtml(f.label)}` +
+    `<button type="button" role="tab" data-tab="${f.id}" title="${escapeHtml(f.title || `${f.docIds.join("·")} 화면`)}">${escapeHtml(f.label)}` +
     (f.status === "wip" ? ` <span class="wip">기능구현중</span>` : "") + `</button>`).join("");
   $("#tabs").onclick = (e) => { const b = e.target.closest("[data-tab]"); if (b) showFeature(b.dataset.tab); };
   let saved = null;
@@ -188,10 +192,16 @@ function renderTabs() {
   showFeature(saved || "receipt");
   // 지금 열린 그룹웨어 화면에 맞는 기능 탭으로 자동 전환
   chrome.tabs.query({ active: true, currentWindow: true }).then(([tab]) => {
-    const docId = (tab?.url || "").match(/\/request\/registration\/(D\d{3})\b/)?.[1];
-    const f = docId && FEATURES.find((x) => x.docIds.includes(docId));
+    const f = featureForUrl(tab?.url);
     if (f) showFeature(f.id);
   }).catch(() => {});
+}
+
+// 이 주소에서 쓰는 기능 탭: 그룹웨어 요청 화면(D005 등) 또는 카드사 이용내역 화면
+function featureForUrl(url) {
+  if (cardSiteFor(url)) return FEATURES.find((x) => x.id === "cardslip");
+  const docId = (url || "").match(/\/request\/registration\/(D\d{3})\b/)?.[1];
+  return (docId && FEATURES.find((x) => x.docIds.includes(docId))) || null;
 }
 
 async function groupwareTab() {
@@ -668,6 +678,157 @@ $("#btnClear").onclick = () => {
   render();
 };
 
+// ---------- 카드 매출전표 다운로드 ----------
+// 카드사 이용내역 탭에서 목록을 읽고(lib/card-slip.js), 고른 건의 매출전표를 PNG로 그려(lib/slip-render.js) 내려받는다.
+const cs = { site: null, tabId: null, rows: [], picked: new Set(), status: {}, cache: new Map(), sent: new Set(), busy: false };
+const csKey = (r) => `${r.idx}|${r.approvalNo}`;
+const CS_STATUS = { work: ["가져오는 중…", ""], ok: ["완료", "ok"], warn: ["완료(직인 없음)", "warn"], err: ["오류", "err"] };
+
+async function cardSiteTab() {
+  const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
+  const site = cardSiteFor(tab?.url);
+  if (site) return { tab, site };
+  const loose = cardSiteLoose(tab?.url);
+  throw new Error(loose ? `${loose.name} 이용내역 화면으로 이동해서 눌러주세요: ${loose.guide}`
+    : "카드사 이용내역 화면을 연 탭에서 눌러주세요. 지금은 삼성카드만 됩니다.");
+}
+
+async function runInCard(func, args = []) {
+  const tab = await chrome.tabs.get(cs.tabId).catch(() => null);
+  if (!tab || !cs.site?.match(tab.url)) throw new Error("카드사 이용내역 탭이 닫혔거나 다른 화면으로 바뀌었습니다. 목록을 다시 불러오세요.");
+  const [{ result }] = await chrome.scripting.executeScript({ target: { tabId: cs.tabId }, world: "MAIN", func, args });
+  return result;
+}
+
+function setCsMsg(text, cls = "") {
+  const m = $("#slipMsg");
+  m.textContent = text;
+  m.className = `small ${cls || "muted"}`;
+}
+
+function renderSlips() {
+  const fmtDate = (d, t) => d ? `${d.slice(0, 4)}.${d.slice(4, 6)}.${d.slice(6, 8)}${t ? ` ${t.slice(0, 2)}:${t.slice(2, 4)}` : ""}` : "";
+  $("#slipList").innerHTML = cs.rows.map((r) => {
+    const k = csKey(r);
+    const st = cs.status[k];
+    const [stText, stCls] = st ? CS_STATUS[st.kind] : ["", ""];
+    return `<li class="${cs.picked.has(k) ? "picked" : ""}${r.hasSlip ? "" : " disabled"}">` +
+      `<input type="checkbox" class="pick" data-k="${escapeHtml(k)}"${cs.picked.has(k) ? " checked" : ""}${r.hasSlip && !cs.busy ? "" : " disabled"}>` +
+      `<div class="sMain"><div class="sName" title="${escapeHtml(r.merchant)}">${escapeHtml(r.merchant || "(가맹점 없음)")}</div>` +
+      `<small>${escapeHtml(fmtDate(r.date, r.time))}${r.state ? ` · ${escapeHtml(r.state)}` : ""}${r.hasSlip ? "" : " · 매출전표 없음"}</small>` +
+      (st ? ` <span class="sState ${stCls}" title="${escapeHtml(st.msg || "")}">${escapeHtml(stText)}${st.kind === "err" && st.msg ? `: ${escapeHtml(st.msg)}` : ""}</span>` : "") +
+      `</div><div class="sAmt">${fmt.format(r.amount)}원</div></li>`;
+  }).join("");
+  const n = cs.picked.size;
+  const selectable = cs.rows.filter((r) => r.hasSlip).length;
+  $("#slipActions").hidden = !cs.rows.length;
+  $("#btnSlipDownload").textContent = `PNG 다운로드 (${n})`;
+  $("#btnSlipToReceipt").textContent = `카드영수증 탭으로 보내기 (${n})`;
+  $("#btnSlipDownload").disabled = $("#btnSlipToReceipt").disabled = !n || cs.busy;
+  $("#btnSlipList").disabled = cs.busy;
+  $("#slipAll").disabled = cs.busy || !selectable;
+  $("#slipAll").checked = !!selectable && n === selectable;
+}
+
+$("#slipList").addEventListener("change", (e) => {
+  const k = e.target.dataset?.k;
+  if (!k) return;
+  if (e.target.checked) cs.picked.add(k); else cs.picked.delete(k);
+  renderSlips();
+});
+$("#slipAll").addEventListener("change", (e) => {
+  cs.picked = new Set(e.target.checked ? cs.rows.filter((r) => r.hasSlip).map(csKey) : []);
+  renderSlips();
+});
+
+$("#btnSlipList").onclick = async () => {
+  if (cs.busy) return;
+  cs.busy = true; // 연타 방지 — 탭 확인 전에 먼저 잠근다
+  try {
+    const { tab, site } = await cardSiteTab();
+    renderSlips();
+    setCsMsg(`${site.name} 목록을 불러오는 중… (더보기를 끝까지 펼칩니다)`);
+    const [{ result }] = await chrome.scripting.executeScript({ target: { tabId: tab.id }, world: "MAIN", func: site.list });
+    if (!result?.ok) throw new Error(result?.error || "목록을 읽지 못했습니다.");
+    Object.assign(cs, { site, tabId: tab.id, rows: result.rows, status: {}, cache: new Map(), sent: new Set() });
+    cs.picked = new Set(result.rows.filter((r) => r.hasSlip).map(csKey));
+    const total = result.rows.reduce((a, r) => a + r.amount, 0);
+    setCsMsg(result.rows.length ? `${site.name} ${result.rows.length}건(합계 ${fmt.format(total)}원)을 불러왔습니다. 내려받을 건을 고르세요.`
+      : "조회된 이용내역이 없습니다. 카드사 화면에서 기간을 정해 조회한 뒤 다시 누르세요.");
+  } catch (err) {
+    setCsMsg(err.message, "status err");
+  } finally {
+    cs.busy = false; renderSlips();
+  }
+};
+
+// 고른 건마다 매출전표를 읽어 PNG로 만들고 action(blob, 파일이름) 실행. 이미 만든 그림은 다시 받지 않는다.
+async function eachPickedSlip(verb, action, skip = () => false) {
+  if (cs.busy) return 0;
+  const targets = cs.rows.filter((r) => cs.picked.has(csKey(r)) && !skip(csKey(r)));
+  if (!targets.length) return 0;
+  cs.busy = true;
+  let done = 0, failed = 0, timeouts = 0, stopped = "";
+  try {
+    for (const [i, r] of targets.entries()) {
+      const k = csKey(r);
+      cs.status[k] = { kind: "work" };
+      setCsMsg(`${verb} 중… ${i + 1}/${targets.length}`);
+      renderSlips();
+      try {
+        let got = cs.cache.get(k);
+        if (!got) {
+          const res = await runInCard(cs.site.fetch, [r]);
+          if (!res?.ok) { const e = new Error(res?.error || "매출전표를 읽지 못했습니다."); e.timeout = !!res?.timeout; throw e; }
+          const { blob, sealOk } = await renderSlipPng(res.slip);
+          got = { blob, sealOk, name: slipFileName(cs.site.name, res.slip) };
+          cs.cache.set(k, got);
+        }
+        await action(got.blob, got.name, k);
+        cs.status[k] = { kind: got.sealOk ? "ok" : "warn" };
+        done++;
+        timeouts = 0;
+      } catch (err) {
+        cs.status[k] = { kind: "err", msg: err.message };
+        failed++;
+        // 탭이 없거나, 연속 시간 초과(대개 카드사 로그인 만료)면 나머지도 실패하므로 중단
+        if (/탭이 닫혔거나/.test(err.message)) { stopped = "카드사 탭을 확인하세요"; break; }
+        if (err.timeout && ++timeouts >= 2) { stopped = "카드사 로그인 시간이 끝났는지 확인하고 목록 불러오기부터 다시 하세요"; break; }
+      }
+    }
+  } finally {
+    // 숨김 iframe 정리 — 남으면 사용자가 직접 누른 “매출전표 보기”가 보이지 않는 곳에 열린다
+    await runInCard(cs.site.cleanup).catch(() => {});
+    cs.busy = false;
+    const noSeal = targets.filter((r) => cs.status[csKey(r)]?.kind === "warn").length;
+    setCsMsg(`${verb}: ${done}건 완료${noSeal ? `(직인 없음 ${noSeal}건)` : ""}${failed ? `, ${failed}건 실패(목록의 오류 표시를 확인하세요)` : ""}.` +
+      (stopped ? ` 중단됨 — ${stopped}.` : ""), failed || noSeal ? "status warn" : "status ok");
+    renderSlips();
+  }
+  return done;
+}
+
+$("#btnSlipDownload").onclick = () => eachPickedSlip("PNG 다운로드", async (blob, name) => {
+  const url = URL.createObjectURL(blob);
+  try {
+    await chrome.downloads.download({ url, filename: `카드매출전표/${name}`, conflictAction: "uniquify", saveAs: false });
+  } finally {
+    setTimeout(() => URL.revokeObjectURL(url), 60 * 1000); // 저장이 시작된 뒤 해제
+  }
+});
+
+$("#btnSlipToReceipt").onclick = async () => {
+  const files = [];
+  // 이미 보낸 건은 다시 보내지 않는다(카드영수증 목록에 중복으로 들어가지 않도록)
+  const already = cs.rows.filter((r) => cs.picked.has(csKey(r)) && cs.sent.has(csKey(r))).length;
+  const n = await eachPickedSlip("카드영수증 탭으로 보내기", async (blob, name, k) => {
+    files.push(new File([blob], name, { type: "image/png" }));
+    cs.sent.add(k);
+  }, (k) => cs.sent.has(k));
+  if (n) { addFiles(files); showFeature("receipt"); }
+  else if (already) setCsMsg("고른 건은 이미 카드영수증 탭으로 보냈습니다.", "status warn");
+};
+
 // ---------- 렌더링 ----------
 const fmt = new Intl.NumberFormat("ko-KR");
 const STATUS_TEXT = { pending: "분석 대기", analyzing: "분석 중…", done: "분석 완료", empty: "영수증이 아닌 것 같습니다", error: "오류" };
@@ -824,8 +985,7 @@ const followTab = (tab) => {
   if (!tab?.active || !tab.url) return;
   chrome.windows.getCurrent().then((w) => {
     if (tab.windowId !== w.id) return;
-    const docId = tab.url.match(/\/request\/registration\/(D\d{3})\b/)?.[1];
-    const f = docId && FEATURES.find((x) => x.docIds.includes(docId));
+    const f = featureForUrl(tab.url);
     if (f) showFeature(f.id);
   }).catch(() => {});
 };
