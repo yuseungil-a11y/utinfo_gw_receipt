@@ -701,6 +701,24 @@ async function runInCard(func, args = []) {
   return result;
 }
 
+// 진행률 막대: done/total이면 비율, total이 0이면 움직이는 막대(양을 모를 때), null이면 숨김
+function setCsProgress(done, total, label = "") {
+  const wrap = $("#slipProg");
+  if (done == null) { wrap.hidden = true; return; }
+  wrap.hidden = false;
+  const bar = wrap.querySelector(".progBar");
+  const fill = wrap.querySelector(".progFill");
+  bar.classList.toggle("busy", !total);
+  if (total) {
+    const pct = Math.min(100, Math.round((done / total) * 100));
+    fill.style.width = `${pct}%`;
+    wrap.querySelector(".progTxt").textContent = `${label}${done} / ${total} (${pct}%)`;
+  } else {
+    fill.style.width = "";
+    wrap.querySelector(".progTxt").textContent = label;
+  }
+}
+
 function setCsMsg(text, cls = "") {
   const m = $("#slipMsg");
   m.textContent = text;
@@ -749,6 +767,7 @@ $("#btnSlipList").onclick = async () => {
     const { tab, site } = await cardSiteTab();
     renderSlips();
     setCsMsg(`${site.name} 목록을 불러오는 중…`);
+    setCsProgress(0, 0, "목록 불러오는 중");
     // 카드사 화면의 "더보기"를 3번(30건)씩 눌러 가며 진행 상황을 보여 준다
     let result, total = 0;
     for (let guard = 0; guard < 200; guard++) {
@@ -756,6 +775,7 @@ $("#btnSlipList").onclick = async () => {
       if (!result?.ok || !result.more) break;
       total = result.total || total;
       setCsMsg(`${site.name} 목록을 불러오는 중… ${result.loaded}${result.total ? ` / ${result.total}` : ""}건`);
+      setCsProgress(result.loaded, result.total, result.total ? "" : "목록 불러오는 중");
     }
     if (!result?.ok) throw new Error(result?.error || "목록을 읽지 못했습니다.");
     if (!result.rows) throw new Error("목록을 끝까지 펼치지 못했습니다. 카드사 화면을 새로고침해 다시 조회한 뒤 눌러주세요.");
@@ -771,7 +791,7 @@ $("#btnSlipList").onclick = async () => {
   } catch (err) {
     setCsMsg(err.message, "status err");
   } finally {
-    cs.busy = false; renderSlips();
+    cs.busy = false; setCsProgress(null); renderSlips();
   }
 };
 
@@ -787,6 +807,7 @@ async function eachPickedSlip(verb, action, skip = () => false) {
       const k = csKey(r);
       cs.status[k] = { kind: "work" };
       setCsMsg(`${verb} 중… ${i + 1}/${targets.length}`);
+      setCsProgress(i, targets.length, "");
       renderSlips();
       try {
         let got = cs.cache.get(k);
@@ -807,11 +828,13 @@ async function eachPickedSlip(verb, action, skip = () => false) {
         if (/탭이 닫혔거나/.test(err.message)) { stopped = "카드사 탭을 확인하세요"; break; }
         if (err.timeout && ++timeouts >= 2) { stopped = "카드사 로그인 시간이 끝났는지 확인하고 목록 불러오기부터 다시 하세요"; break; }
       }
+      setCsProgress(i + 1, targets.length, "");
     }
   } finally {
     // 숨김 iframe 정리 — 남으면 사용자가 직접 누른 “매출전표 보기”가 보이지 않는 곳에 열린다
     await runInCard(cs.site.cleanup).catch(() => {});
     cs.busy = false;
+    setCsProgress(null);
     cs.lastSummary = {
       text: `${verb}: ${done}건 완료${failed ? `, ${failed}건 실패(목록의 오류 표시를 확인하세요)` : ""}.` +
         (stopped ? ` 중단됨 — ${stopped}.` : ""),
@@ -848,13 +871,14 @@ $("#btnSlipDownload").onclick = async () => {
       const days = files.map((f) => f.name.split("_")[1]).filter((d) => /^\d{8}$/.test(d)).sort();
       const range = days.length ? `_${days[0]}${days.at(-1) !== days[0] ? `-${days.at(-1)}` : ""}` : "";
       const zipName = `${cs.site.name}_매출전표${range}_${files.length}건.zip`;
+      setCsProgress(0, 0, "ZIP으로 묶는 중");
       await saveDownload(await makeZip(files), zipName);
       setCsMsg(`${text} ZIP 파일 하나(${zipName})로 저장을 시작했습니다(다운로드 폴더의 카드매출전표 폴더 — 저장 창에서 취소했다면 저장되지 않습니다). 압축을 풀면 건별 PNG가 나옵니다.`, cls);
     }
   } catch (err) {
     setCsMsg(`저장하지 못했습니다: ${err.message}`, "status err");
   } finally {
-    cs.busy = false; renderSlips();
+    cs.busy = false; setCsProgress(null); renderSlips();
   }
 };
 
