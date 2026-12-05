@@ -44,6 +44,10 @@ small, .muted { color: var(--muted); }
 #updateBanner { border: 1px solid var(--accent); background: #eff6ff; border-radius: 8px; padding: 8px 10px; margin-bottom: 8px; display: grid; gap: 4px; }
 #updateBanner .row { justify-content: space-between; flex-wrap: wrap; }
 #updateBanner[hidden] { display: none; }
+/* 배너 안 변경 내용 요약(앞 몇 줄) */
+#updateBanner .bannerNotes { margin: 0; padding-left: 18px; font-size: 12px; color: var(--fg); }
+#updateBanner .bannerNotes li { margin: 2px 0; }
+#updateBanner small:empty { display: none; }
 .keyStatus { display: block; margin-top: 2px; font-size: 12px; }
 .keyStatus.set { color: var(--ok); }
 .keyStatus.unset { color: var(--err); }

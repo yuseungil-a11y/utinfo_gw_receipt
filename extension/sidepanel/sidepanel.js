@@ -896,30 +896,45 @@ async function checkUpdate() {
   } catch { /* 오프라인 등 */ }
 }
 
-// Release 설명(CHANGELOG.md의 해당 버전 절, 마크다운)을 간단한 HTML로 — 목록·굵게·코드만 처리
-function notesHtml(md) {
+// Release 설명(CHANGELOG.md의 해당 버전 절, 마크다운)을 목록 항목 배열로 — 목록·굵게·코드만 처리.
+// 들여쓴 하위 목록("  - ")은 바로 앞 항목의 하위로 묶는다: [{ html, subs: [html…] }]
+function notesItems(md) {
   const inline = (s) => escapeHtml(s)
     .replace(/\*\*([^*]+)\*\*/g, "<strong>$1</strong>")
     .replace(/`([^`]+)`/g, "<code>$1</code>");
-  const lines = String(md || "").split(/\r?\n/).map((l) => l.trim())
-    .filter((l) => l && !/^\*\*Full Changelog\*\*/i.test(l) && !/^#/.test(l));
-  if (!lines.length) return "";
-  const items = lines.map((l) => (/^[-*] /.test(l) ? `<li>${inline(l.slice(2))}</li>` : `<li>${inline(l)}</li>`));
-  return `<ul>${items.join("")}</ul>`;
+  const items = [];
+  for (const raw of String(md || "").split(/\r?\n/)) {
+    const l = raw.trim();
+    if (!l || /^\*\*Full Changelog\*\*/i.test(l) || /^#/.test(l)) continue;
+    const html = inline(/^[-*] /.test(l) ? l.slice(2) : l);
+    if (/^\s+[-*] /.test(raw) && items.length) items[items.length - 1].subs.push(html);
+    else items.push({ html, subs: [] });
+  }
+  return items;
 }
+const itemsHtml = (items) => `<ul>${items.map((i) => `<li>${i.html}${i.subs.length ? `<ul>${i.subs.map((s) => `<li>${s}</li>`).join("")}</ul>` : ""}</li>`).join("")}</ul>`;
+const notesHtml = (md) => { const items = notesItems(md); return items.length ? itemsHtml(items) : ""; };
+
+const BANNER_NOTES = 3; // 배너에 바로 보여 줄 변경 내용 상위 항목 수(나머지·하위 설명은 '전체 보기' 팝업)
 
 function showUpdateBanner(latest, current, notesBody) {
   const banner = $("#updateBanner");
-  const notes = notesHtml(notesBody);
+  const items = notesItems(notesBody);
+  const hasSubs = items.slice(0, BANNER_NOTES).some((i) => i.subs.length);
+  const more = items.length - BANNER_NOTES; // 상위 항목 기준
   banner.innerHTML =
     `<div class="row"><span>새 버전 <strong>v${escapeHtml(latest)}</strong>이 있습니다 (현재 v${escapeHtml(current)})</span>` +
     `<button id="btnUpdateNow">지금 업데이트</button></div>` +
-    `<small id="updateMsg"><a href="#" id="btnNotes">변경 내용 보기</a></small>`;
+    // 배너에는 상위 항목만(하위 목록은 전체 보기 팝업에서)
+    (items.length ? `<ul class="bannerNotes">${items.slice(0, BANNER_NOTES).map((i) => `<li>${i.html}</li>`).join("")}</ul>` : "") +
+    // 숨겨진 항목이나 하위 설명이 있을 때만 전체 보기 링크
+    `<small id="updateMsg">${more > 0 ? `<a href="#" id="btnNotes">변경 내용 전체 보기 (${more}개 더)</a>` : hasSubs ? `<a href="#" id="btnNotes">변경 내용 자세히 보기</a>` : ""}</small>`;
   banner.hidden = false;
   $("#btnUpdateNow").onclick = () => runUpdate(latest);
-  $("#btnNotes").onclick = (e) => {
+  const link = $("#btnNotes");
+  if (link) link.onclick = (e) => {
     e.preventDefault();
-    showNotesPopup(`v${latest} 변경 내용`, notes || "<p>이 버전의 변경 내용이 등록되지 않았습니다.</p>", latest);
+    showNotesPopup(`v${latest} 변경 내용`, notesHtml(notesBody), latest);
   };
 }
 
