@@ -3,6 +3,7 @@ import { probeExpenseForm, fetchGroupwareMeta, fillExpenseRows, readExecBudgetSc
 import { parseExecBudget } from "../lib/exec-budget.js";
 import { cardSiteFor, cardSiteLoose, slipFileName } from "../lib/card-slip.js";
 import { renderSlipPng } from "../lib/slip-render.js";
+import { makeZip } from "../lib/zip.js";
 
 const MAX_IMAGE_EDGE = 1568; // 이 이상은 Claude가 어차피 축소하므로 미리 줄여 전송량 절감
 const MAX_IMAGE_BYTES = 4.5 * 1024 * 1024;
@@ -716,7 +717,7 @@ function renderSlips() {
       `<input type="checkbox" class="pick" data-k="${escapeHtml(k)}"${cs.picked.has(k) ? " checked" : ""}${r.hasSlip && !cs.busy ? "" : " disabled"}>` +
       `<div class="sMain"><div class="sName" title="${escapeHtml(r.merchant)}">${escapeHtml(r.merchant || "(가맹점 없음)")}</div>` +
       `<small>${escapeHtml(fmtDate(r.date, r.time))}${r.state ? ` · ${escapeHtml(r.state)}` : ""}${r.hasSlip ? "" : " · 매출전표 없음"}</small>` +
-      (st ? ` <span class="sState ${stCls}" title="${escapeHtml(st.msg || "")}">${escapeHtml(stText)}${st.kind === "err" && st.msg ? `: ${escapeHtml(st.msg)}` : ""}</span>` : "") +
+      (st ? ` <span class="sState ${stCls}" title="${escapeHtml(st.msg || "")}">${escapeHtml(stText)}${(st.kind === "err" || st.kind === "warn") && st.msg ? `: ${escapeHtml(st.msg)}` : ""}</span>` : "") +
       `</div><div class="sAmt">${fmt.format(r.amount)}원</div></li>`;
   }).join("");
   const n = cs.picked.size;
@@ -780,12 +781,12 @@ async function eachPickedSlip(verb, action, skip = () => false) {
         if (!got) {
           const res = await runInCard(cs.site.fetch, [r]);
           if (!res?.ok) { const e = new Error(res?.error || "매출전표를 읽지 못했습니다."); e.timeout = !!res?.timeout; throw e; }
-          const { blob, sealOk } = await renderSlipPng(res.slip);
-          got = { blob, sealOk, name: slipFileName(cs.site.name, res.slip) };
-          cs.cache.set(k, got);
+          const { blob, sealOk, sealReason } = await renderSlipPng(res.slip);
+          got = { blob, sealOk, sealReason, name: slipFileName(cs.site.name, res.slip) };
+          if (sealOk) cs.cache.set(k, got); // 직인 없이 그린 건은 다시 누르면 직인을 다시 받아 오도록 저장하지 않음
         }
         await action(got.blob, got.name, k);
-        cs.status[k] = { kind: got.sealOk ? "ok" : "warn" };
+        cs.status[k] = got.sealOk ? { kind: "ok" } : { kind: "warn", msg: got.sealReason };
         done++;
         timeouts = 0;
       } catch (err) {
@@ -801,21 +802,51 @@ async function eachPickedSlip(verb, action, skip = () => false) {
     await runInCard(cs.site.cleanup).catch(() => {});
     cs.busy = false;
     const noSeal = targets.filter((r) => cs.status[csKey(r)]?.kind === "warn").length;
-    setCsMsg(`${verb}: ${done}건 완료${noSeal ? `(직인 없음 ${noSeal}건)` : ""}${failed ? `, ${failed}건 실패(목록의 오류 표시를 확인하세요)` : ""}.` +
-      (stopped ? ` 중단됨 — ${stopped}.` : ""), failed || noSeal ? "status warn" : "status ok");
+    cs.lastSummary = {
+      text: `${verb}: ${done}건 완료${noSeal ? `(직인 없음 ${noSeal}건)` : ""}${failed ? `, ${failed}건 실패(목록의 오류 표시를 확인하세요)` : ""}.` +
+        (stopped ? ` 중단됨 — ${stopped}.` : ""),
+      cls: failed || noSeal ? "status warn" : "status ok",
+    };
+    setCsMsg(cs.lastSummary.text, cs.lastSummary.cls);
     renderSlips();
   }
   return done;
 }
 
-$("#btnSlipDownload").onclick = () => eachPickedSlip("PNG 다운로드", async (blob, name) => {
+async function saveDownload(blob, name) {
   const url = URL.createObjectURL(blob);
   try {
     await chrome.downloads.download({ url, filename: `카드매출전표/${name}`, conflictAction: "uniquify", saveAs: false });
   } finally {
     setTimeout(() => URL.revokeObjectURL(url), 60 * 1000); // 저장이 시작된 뒤 해제
   }
-});
+}
+
+// 한 건이면 PNG 그대로, 여러 건이면 ZIP 하나로 저장한다.
+// 크롬 설정 "다운로드 전에 각 파일의 저장 위치 확인"이 켜져 있으면 파일마다 저장 창이 뜨므로, 묶어서 한 번만 묻게 한다.
+$("#btnSlipDownload").onclick = async () => {
+  const files = [];
+  const n = await eachPickedSlip("PNG 만들기", async (blob, name) => { files.push({ blob, name }); });
+  if (!n) return;
+  const { text, cls } = cs.lastSummary;
+  cs.busy = true; renderSlips();
+  try {
+    if (files.length === 1) {
+      await saveDownload(files[0].blob, files[0].name);
+      setCsMsg(`${text} PNG 저장을 시작했습니다(다운로드 폴더의 카드매출전표 폴더 — 저장 창에서 취소했다면 저장되지 않습니다).`, cls);
+    } else {
+      const days = files.map((f) => f.name.split("_")[1]).filter((d) => /^\d{8}$/.test(d)).sort();
+      const range = days.length ? `_${days[0]}${days.at(-1) !== days[0] ? `-${days.at(-1)}` : ""}` : "";
+      const zipName = `${cs.site.name}_매출전표${range}_${files.length}건.zip`;
+      await saveDownload(await makeZip(files), zipName);
+      setCsMsg(`${text} ZIP 파일 하나(${zipName})로 저장을 시작했습니다(다운로드 폴더의 카드매출전표 폴더 — 저장 창에서 취소했다면 저장되지 않습니다). 압축을 풀면 건별 PNG가 나옵니다.`, cls);
+    }
+  } catch (err) {
+    setCsMsg(`저장하지 못했습니다: ${err.message}`, "status err");
+  } finally {
+    cs.busy = false; renderSlips();
+  }
+};
 
 $("#btnSlipToReceipt").onclick = async () => {
   const files = [];
