@@ -137,4 +137,4 @@ table.budget tr.total th, table.budget tr.total td { font-weight: 600; }
 .slipList .sName { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .slipList .sAmt { white-space: nowrap; font-variant-numeric: tabular-nums; font-weight: 600; }
 .slipList .sState { font-size: 11px; }
-.slipList .sState.ok { color: var(--ok); } .slipList .sState.err { color: var(--err); } .slipList .sState.warn { color: var(--warn); }
+.slipList .sState.ok { color: var(--ok); } .slipList .sState.err { color: var(--err); }

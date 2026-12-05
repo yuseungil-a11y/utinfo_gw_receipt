@@ -683,7 +683,7 @@ $("#btnClear").onclick = () => {
 // 카드사 이용내역 탭에서 목록을 읽고(lib/card-slip.js), 고른 건의 매출전표를 PNG로 그려(lib/slip-render.js) 내려받는다.
 const cs = { site: null, tabId: null, rows: [], picked: new Set(), status: {}, cache: new Map(), sent: new Set(), busy: false };
 const csKey = (r) => `${r.idx}|${r.approvalNo}`;
-const CS_STATUS = { work: ["가져오는 중…", ""], ok: ["완료", "ok"], warn: ["완료(직인 없음)", "warn"], err: ["오류", "err"] };
+const CS_STATUS = { work: ["가져오는 중…", ""], ok: ["완료", "ok"], err: ["오류", "err"] };
 
 async function cardSiteTab() {
   const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
@@ -717,7 +717,7 @@ function renderSlips() {
       `<input type="checkbox" class="pick" data-k="${escapeHtml(k)}"${cs.picked.has(k) ? " checked" : ""}${r.hasSlip && !cs.busy ? "" : " disabled"}>` +
       `<div class="sMain"><div class="sName" title="${escapeHtml(r.merchant)}">${escapeHtml(r.merchant || "(가맹점 없음)")}</div>` +
       `<small>${escapeHtml(fmtDate(r.date, r.time))}${r.state ? ` · ${escapeHtml(r.state)}` : ""}${r.hasSlip ? "" : " · 매출전표 없음"}</small>` +
-      (st ? ` <span class="sState ${stCls}" title="${escapeHtml(st.msg || "")}">${escapeHtml(stText)}${(st.kind === "err" || st.kind === "warn") && st.msg ? `: ${escapeHtml(st.msg)}` : ""}</span>` : "") +
+      (st ? ` <span class="sState ${stCls}" title="${escapeHtml(st.msg || "")}">${escapeHtml(stText)}${st.kind === "err" && st.msg ? `: ${escapeHtml(st.msg)}` : ""}</span>` : "") +
       `</div><div class="sAmt">${fmt.format(r.amount)}원</div></li>`;
   }).join("");
   const n = cs.picked.size;
@@ -748,14 +748,26 @@ $("#btnSlipList").onclick = async () => {
   try {
     const { tab, site } = await cardSiteTab();
     renderSlips();
-    setCsMsg(`${site.name} 목록을 불러오는 중… (더보기를 끝까지 펼칩니다)`);
-    const [{ result }] = await chrome.scripting.executeScript({ target: { tabId: tab.id }, world: "MAIN", func: site.list });
+    setCsMsg(`${site.name} 목록을 불러오는 중…`);
+    // 카드사 화면의 "더보기"를 3번(30건)씩 눌러 가며 진행 상황을 보여 준다
+    let result, total = 0;
+    for (let guard = 0; guard < 200; guard++) {
+      [{ result }] = await chrome.scripting.executeScript({ target: { tabId: tab.id }, world: "MAIN", func: site.list, args: [3] });
+      if (!result?.ok || !result.more) break;
+      total = result.total || total;
+      setCsMsg(`${site.name} 목록을 불러오는 중… ${result.loaded}${result.total ? ` / ${result.total}` : ""}건`);
+    }
     if (!result?.ok) throw new Error(result?.error || "목록을 읽지 못했습니다.");
+    if (!result.rows) throw new Error("목록을 끝까지 펼치지 못했습니다. 카드사 화면을 새로고침해 다시 조회한 뒤 눌러주세요.");
     Object.assign(cs, { site, tabId: tab.id, rows: result.rows, status: {}, cache: new Map(), sent: new Set() });
     cs.picked = new Set(result.rows.filter((r) => r.hasSlip).map(csKey));
-    const total = result.rows.reduce((a, r) => a + r.amount, 0);
-    setCsMsg(result.rows.length ? `${site.name} ${result.rows.length}건(합계 ${fmt.format(total)}원)을 불러왔습니다. 내려받을 건을 고르세요.`
-      : "조회된 이용내역이 없습니다. 카드사 화면에서 기간을 정해 조회한 뒤 다시 누르세요.");
+    const sum = result.rows.reduce((a, r) => a + r.amount, 0);
+    if (total && result.rows.length < total) {
+      setCsMsg(`카드사 화면의 전체 ${total}건 중 ${result.rows.length}건만 불러왔습니다. 카드사 화면을 새로고침해 다시 조회한 뒤 목록 불러오기를 다시 누르세요.`, "status warn");
+    } else {
+      setCsMsg(result.rows.length ? `${site.name} ${result.rows.length}건(합계 ${fmt.format(sum)}원)을 불러왔습니다. 내려받을 건을 고르세요.`
+        : "조회된 이용내역이 없습니다. 카드사 화면에서 기간을 정해 조회한 뒤 다시 누르세요.");
+    }
   } catch (err) {
     setCsMsg(err.message, "status err");
   } finally {
@@ -781,12 +793,11 @@ async function eachPickedSlip(verb, action, skip = () => false) {
         if (!got) {
           const res = await runInCard(cs.site.fetch, [r]);
           if (!res?.ok) { const e = new Error(res?.error || "매출전표를 읽지 못했습니다."); e.timeout = !!res?.timeout; throw e; }
-          const { blob, sealOk, sealReason } = await renderSlipPng(res.slip);
-          got = { blob, sealOk, sealReason, name: slipFileName(cs.site.name, res.slip) };
-          if (sealOk) cs.cache.set(k, got); // 직인 없이 그린 건은 다시 누르면 직인을 다시 받아 오도록 저장하지 않음
+          got = { blob: await renderSlipPng(res.slip), name: slipFileName(cs.site.name, res.slip) };
+          cs.cache.set(k, got);
         }
         await action(got.blob, got.name, k);
-        cs.status[k] = got.sealOk ? { kind: "ok" } : { kind: "warn", msg: got.sealReason };
+        cs.status[k] = { kind: "ok" };
         done++;
         timeouts = 0;
       } catch (err) {
@@ -801,11 +812,10 @@ async function eachPickedSlip(verb, action, skip = () => false) {
     // 숨김 iframe 정리 — 남으면 사용자가 직접 누른 “매출전표 보기”가 보이지 않는 곳에 열린다
     await runInCard(cs.site.cleanup).catch(() => {});
     cs.busy = false;
-    const noSeal = targets.filter((r) => cs.status[csKey(r)]?.kind === "warn").length;
     cs.lastSummary = {
-      text: `${verb}: ${done}건 완료${noSeal ? `(직인 없음 ${noSeal}건)` : ""}${failed ? `, ${failed}건 실패(목록의 오류 표시를 확인하세요)` : ""}.` +
+      text: `${verb}: ${done}건 완료${failed ? `, ${failed}건 실패(목록의 오류 표시를 확인하세요)` : ""}.` +
         (stopped ? ` 중단됨 — ${stopped}.` : ""),
-      cls: failed || noSeal ? "status warn" : "status ok",
+      cls: failed ? "status warn" : "status ok",
     };
     setCsMsg(cs.lastSummary.text, cs.lastSummary.cls);
     renderSlips();

@@ -5,7 +5,7 @@
 // 바깥 변수·import를 쓰지 않고 함수 하나로 완결돼야 한다.
 //
 // 매출전표 한 장(fetch 결과) 형식 — lib/slip-render.js가 이 형식을 그림으로 그린다:
-// { title, sections: [{ title, value, rows: [[항목, 값], ...] }], confirm, signLines: [..], sealUrl,
+// { title, sections: [{ title, value, rows: [[항목, 값], ...] }], confirm, signLines: [..],
 //   merchant, date("YYYYMMDD"), time("HHMMSS"), amount(숫자), approvalNo }
 
 // ---------- 삼성카드 ----------
@@ -13,24 +13,36 @@
 // "매출전표 보기"는 EVENT00.popOpen이 이름 "popupWin"인 새 창(UHPPRP0801P3.jsp)을 연다.
 // 같은 이름의 숨김 iframe을 먼저 만들어 두면 그 iframe 안에 열리므로 팝업 차단·창 깜빡임이 없다.
 
-/** 이용내역 목록(“더보기”로 전부 펼친 뒤)을 읽는다. */
-export function samsungListSlips() {
+/**
+ * 이용내역 목록을 읽는다. “더보기(현재페이지10/전체페이지47)”를 눌러 10건씩 펼치는데(한 번에 약 0.5초),
+ * 사이드패널이 진행 상황을 보여 줄 수 있도록 한 번 부를 때 최대 maxMore번만 누르고
+ * 더 남았으면 { ok, more: true, loaded, total }을, 다 펼쳤으면 { ok, rows }를 돌려준다.
+ */
+export function samsungListSlips(maxMore = 1000) {
   const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
   const clean = (s) => String(s || "").replace(/\s+/g, " ").trim();
   return (async () => {
     if (!/\/personal\/card\/activity\/UHPPRP0801M0\.jsp/.test(location.pathname)) {
       return { ok: false, error: "삼성카드 이용내역 화면(카드이용/취소/매출전표내역)에서 눌러주세요." };
     }
-    if (!/로그아웃/.test(document.body.innerText)) return { ok: false, error: "삼성카드에 로그인한 뒤 다시 눌러주세요." };
-    // “더보기(현재페이지10/전체페이지47)”를 끝까지 눌러 모든 건을 펼친다
-    for (let i = 0; i < 100; i++) {
-      const more = [...document.querySelectorAll("button.more_view_arr")].find((b) => b.offsetWidth > 0);
+    if (!/로그아웃/.test(document.body.textContent)) return { ok: false, error: "삼성카드에 로그인한 뒤 다시 눌러주세요." };
+    const count = () => document.querySelectorAll("li.rowList").length;
+    const moreBtn = () => [...document.querySelectorAll("button.more_view_arr")].find((b) => b.offsetWidth > 0);
+    let stalled = false;
+    for (let i = 0; i < maxMore; i++) {
+      const more = moreBtn();
       if (!more) break;
-      const n = document.querySelectorAll("li.rowList").length;
+      const n = count();
       more.click();
       const t0 = Date.now();
-      while (Date.now() - t0 < 8000 && document.querySelectorAll("li.rowList").length === n) await sleep(200);
-      if (document.querySelectorAll("li.rowList").length === n) break; // 더 늘지 않으면 중단
+      while (Date.now() - t0 < 8000 && count() === n) await sleep(50);
+      if (count() === n) { stalled = true; break; } // 8초 동안 늘지 않으면 중단
+    }
+    const more = moreBtn();
+    if (more && stalled) return { ok: false, error: "카드사 화면에서 더보기가 응답하지 않습니다. 로그인 시간이 끝났는지 확인하고 다시 조회한 뒤 눌러주세요." };
+    if (more) {
+      const total = Number(clean(more.textContent).match(/\/\s*[^\d]*(\d+)\s*\)/)?.[1]) || 0;
+      return { ok: true, more: true, loaded: count(), total };
     }
     const rows = [...document.querySelectorAll("li.rowList")].map((r, idx) => {
       const detail = (label) => {
@@ -103,7 +115,7 @@ export function samsungFetchSlip(row) {
     const t0 = Date.now();
     let box = null, last = "", stable = 0;
     while (Date.now() - t0 < 15000) {
-      await sleep(250);
+      await sleep(100);
       let d;
       try { d = frame.contentDocument; if (!d || d === oldDoc || d.readyState !== "complete") continue; } catch { continue; }
       const b = d.querySelector(".state_box");
@@ -113,8 +125,12 @@ export function samsungFetchSlip(row) {
       if (!apVal || (ap && apVal !== ap)) continue;
       const dtVal = cell("거래일자").replace(/\D/g, "");
       if (wantDt.length === 14 && dtVal && dtVal !== wantDt) continue;
+      // 부가세는 따로 불러오므로 값(숫자)이 들어올 때까지 기다린다 — 3초가 지나도 안 오면 그대로 진행
+      const vat = cell("부가세");
+      const hasVatRow = [...b.querySelectorAll("th")].some((th) => clean(th.textContent) === "부가세");
+      const ready = !hasVatRow || /\d/.test(vat) || Date.now() - t0 > 3000;
       const snap = clean(b.textContent);
-      if (snap === last) { if (++stable >= 2) { box = b; break; } } else { last = snap; stable = 0; }
+      if (snap === last) { if (++stable >= 2 && ready) { box = b; break; } } else { last = snap; stable = 0; }
     }
     armCleanup();
     if (!box) return { ok: false, timeout: true, error: "매출전표를 불러오지 못했습니다(시간 초과). 카드사 로그인 시간이 끝났는지 확인하세요." };
@@ -146,7 +162,6 @@ export function samsungFetchSlip(row) {
         sections,
         confirm: clean(box.querySelector(".sign_box .txt_confirm")?.textContent),
         signLines,
-        sealUrl: box.querySelector(".sign_box img")?.src || "",
         merchant: sec("가맹점명")?.value || row.merchant || "",
         date: dt.slice(0, 8) || row.date || "",
         time: dt.slice(8, 14) || row.time || "",
