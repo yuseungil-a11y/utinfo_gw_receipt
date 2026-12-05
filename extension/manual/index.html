@@ -54,7 +54,7 @@ figure img { max-height: none; }
 <h2>2. 설치 (직원용, PC당 1회)</h2>
 <p>게시판의 설치 파일로 한 번만 설치하면 이후 업데이트는 자동입니다. 관리자 권한은 필요 없고 5분이면 끝납니다.</p>
 <ol>
-<li>게시판에서 <code>유티허브 영수증 등록 도우미 설치 v&lt;버전&gt;.exe</code>를 내려받아 <strong>더블클릭</strong>합니다.
+<li>게시판에서 <code>유티허브 영수증 등록 도우미 윈도우 설치 v&lt;버전&gt;.exe</code>를 내려받아 <strong>더블클릭</strong>합니다.
 </li>
 <li>"Windows의 PC 보호" 창이 뜨면 <strong>추가 정보</strong> → <strong>실행</strong>을 누릅니다(사내 프로그램이라 서명이 없어 나오는 안내).
 </li>
@@ -68,7 +68,7 @@ figure img { max-height: none; }
 <ul>
 <li>예전에 다른 폴더(압축을 푼 폴더 등)로 불러온 도우미가 있으면 먼저 <strong>삭제</strong>하고 위 폴더로 다시 불러옵니다.
 </li>
-<li>zip 설치 파일을 쓰는 경우에는 압축을 풀고 <code>install.cmd</code>를 더블클릭합니다(같은 동작).
+<li>zip 설치 파일(<code>… 맥북 설치 v&lt;버전&gt;.zip</code> — 윈도우 스크립트도 들어 있음)을 쓰는 경우에는 압축을 풀고 <code>install.cmd</code>를 더블클릭합니다(같은 동작).
 </li></ul>
 </li></ol>
 <p>크롬이 "위험할 수 있는 파일"로 다운로드를 막거나 백신이 설치 파일을 막으면, zip 설치 파일을 풀고 <code>install.cmd</code>를 더블클릭합니다. 이미 설치한 PC는 설치 파일을 다시 실행할 필요가 없습니다(다시 실행해도 같은 폴더를 갱신하고 설정은 유지).</p>
@@ -76,9 +76,9 @@ figure img { max-height: none; }
 <p>설치 폴더(<code>C:\UTGwReceipt</code>)를 옮기거나 지우지 마세요. 크롬이 다른 확장 프로그램으로 인식해 API 키 등 설정을 다시 입력해야 합니다.</p>
 <p>v0.5.1 이하로 설치한 PC와 C 드라이브에 폴더를 만들 수 없는 PC는 <code>%LOCALAPPDATA%\UTGwReceipt</code>(예: <code>C:\Users\홍길동\AppData\Local\UTGwReceipt</code>)에 설치돼 있습니다. 그 자리에서 그대로 자동 업데이트되므로 옮길 필요가 없고, 설치 exe를 다시 실행해도 같은 폴더를 갱신합니다. 그 폴더는 숨김 폴더라서 <code>Win+R</code> → <code>%LOCALAPPDATA%\UTGwReceipt</code> 입력으로 엽니다. 이 경우 update.log도 그 폴더에 있고, 제거.cmd가 없으면 그 폴더의 uninstall.ps1을 우클릭 → PowerShell에서 실행으로 제거합니다.</p>
 <h3>맥북(macOS) 설치</h3>
-<p>같은 설치 파일에 맥용 스크립트가 함께 들어 있습니다. 설치 후 자동 업데이트와 <strong>지금 업데이트</strong> 버튼도 윈도우와 같이 동작합니다.</p>
+<p>맥북 설치 zip에 맥용 스크립트가 들어 있습니다. 설치 후 자동 업데이트와 <strong>지금 업데이트</strong> 버튼도 윈도우와 같이 동작합니다.</p>
 <ol>
-<li>게시판의 설치 파일(zip)을 내려받아 더블클릭해 압축을 풉니다.
+<li>게시판의 맥북 설치 파일 <code>유티허브 영수증 등록 도우미 맥북 설치 v&lt;버전&gt;.zip</code>을 내려받아 더블클릭해 압축을 풉니다.
 </li>
 <li><strong>터미널</strong>(Cmd+Space로 Spotlight를 열고 '터미널' 검색)을 열고 <code>bash </code> (뒤에 한 칸 띄움)를 입력한 뒤, 풀린 폴더의 <code>install-mac.sh</code> 파일을 터미널 창에 끌어다 놓고 Enter를 누릅니다.
 </li>
