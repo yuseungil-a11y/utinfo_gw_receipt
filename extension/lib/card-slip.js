@@ -189,11 +189,16 @@ export const CARD_SITES = [
     // 이 카드사 사이트인지(이용내역 화면이 아니어도) — 안내 문구용
     site: (url) => /^https:\/\/([a-z0-9-]+\.)*samsungcard\.com\//.test(url || ""),
     guide: "삼성카드 홈페이지에 로그인 → 이용내역 → 카드이용/취소/매출전표내역에서 기간을 정해 조회한 화면",
+    // 사이드패널의 카드사 버튼을 누르면 여는 이용내역 화면(로그인 안 돼 있으면 카드사가 로그인 화면으로 보냄)
+    listUrl: "https://www.samsungcard.com/personal/card/activity/UHPPRP0801M0.jsp",
     list: samsungListSlips,
     fetch: samsungFetchSlip,
     cleanup: samsungCleanup,
   },
 ];
+
+// 아직 지원하지 않는 카드사 — 사이드패널에 "준비중"으로만 보여 준다. 지원을 추가하면 위 CARD_SITES로 옮긴다.
+export const PLANNED_CARDS = ["현대카드", "신한카드", "KB국민카드", "롯데카드", "하나카드", "우리카드", "BC카드", "NH농협카드"];
 
 export const cardSiteFor = (url) => CARD_SITES.find((s) => s.match(url)) || null;
 export const cardSiteLoose = (url) => CARD_SITES.find((s) => s.site(url)) || null;

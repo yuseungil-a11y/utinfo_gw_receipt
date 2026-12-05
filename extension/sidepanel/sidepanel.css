@@ -126,6 +126,15 @@ table.budget tr.total th, table.budget tr.total td { font-weight: 600; }
 .portableBanner code { font-size: 11px; word-break: break-all; }
 
 /* 카드 매출전표 다운로드 */
+.cardChips { display: flex; flex-wrap: wrap; gap: 4px; margin: 0 0 4px; }
+.cardChips button { font-size: 12px; padding: 3px 9px; border-radius: 14px; background: #fff; color: var(--fg); border: 1px solid var(--line); }
+.cardChips button::before { content: "○ "; color: var(--muted); }
+.cardChips button.on { border-color: var(--accent); color: var(--accent); font-weight: 600; background: #eff6ff; }
+.cardChips button.on::before { content: "● "; color: var(--accent); }
+.cardChips button.planned { color: var(--muted); background: var(--card); cursor: default; opacity: 1; }
+.cardChips button.planned small { font-size: 10px; margin-left: 2px; }
+.cardNow { margin: 2px 0 8px; }
+.cardNow.ok { color: var(--ok); } .cardNow.warn { color: var(--warn); }
 .progWrap { display: flex; align-items: center; gap: 8px; margin: 4px 0 8px; }
 .progWrap[hidden] { display: none; }
 .progBar { flex: 1; height: 10px; border-radius: 5px; background: var(--line); overflow: hidden; position: relative; }

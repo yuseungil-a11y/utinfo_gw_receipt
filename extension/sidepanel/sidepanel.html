@@ -137,10 +137,13 @@
   </div>
 
   <div id="tab-cardslip" class="tabpane" hidden>
+    <!-- 카드사 버튼: lib/card-slip.js의 CARD_SITES(지원)·PLANNED_CARDS(준비중)로 그린다 -->
+    <div id="cardSites" class="cardChips" role="group" aria-label="카드사 이용내역 화면 열기"></div>
+    <p id="cardNow" class="small cardNow"></p>
     <div class="wipBox small">
-      카드사 홈페이지의 <b>매출전표</b>를 PNG 이미지로 내려받습니다. 지금은 <b>삼성카드</b>만 됩니다.
+      카드사 홈페이지의 <b>매출전표</b>를 PNG 이미지로 내려받습니다.
       <ol class="slipSteps">
-        <li>삼성카드 홈페이지 로그인 → 이용내역 → <b>카드이용/취소/매출전표내역</b>에서 기간을 정해 조회</li>
+        <li>위 카드사 버튼을 눌러 이용내역 화면을 열고(로그인), 기간을 정해 조회</li>
         <li>그 화면에서 <b>목록 불러오기</b> → 내려받을 건 체크 → <b>PNG 다운로드</b></li>
       </ol>
       파일은 다운로드 폴더의 <code>카드매출전표</code> 폴더에 저장됩니다(여러 건은 ZIP 파일 하나로). <b>카드영수증 탭으로 보내기</b>를 누르면 바로 분석할 수 있습니다.

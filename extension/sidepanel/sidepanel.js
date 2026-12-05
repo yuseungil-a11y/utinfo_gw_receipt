@@ -1,7 +1,7 @@
 import { ACCOUNTS, MODELS, RELEASES_API, loadSettings, saveSettings, matchProjectFromFileName, modelInfo, costUSD } from "../lib/config.js";
 import { probeExpenseForm, fetchGroupwareMeta, fillExpenseRows, readExecBudgetScreen, fillExecBudget } from "../lib/gw-page.js";
 import { parseExecBudget } from "../lib/exec-budget.js";
-import { cardSiteFor, cardSiteLoose, slipFileName } from "../lib/card-slip.js";
+import { CARD_SITES, PLANNED_CARDS, cardSiteFor, cardSiteLoose, slipFileName } from "../lib/card-slip.js";
 import { renderSlipPng } from "../lib/slip-render.js";
 import { makeZip } from "../lib/zip.js";
 
@@ -719,6 +719,39 @@ function setCsProgress(done, total, label = "") {
   }
 }
 
+// ---------- 카드사 버튼 줄 ----------
+// 지원 카드사 버튼: 누르면 그 카드사 이용내역 화면을 연다(이미 열린 탭이 있으면 그 탭으로). 지금 화면의 카드사는 ●로 켠다.
+function renderCardSites(url) {
+  const now = cardSiteFor(url);
+  $("#cardSites").innerHTML =
+    CARD_SITES.map((s) => `<button type="button" data-site="${escapeHtml(s.id)}" aria-pressed="${s === now}" class="${s === now ? "on" : ""}" title="${escapeHtml(s.name)} 이용내역 화면 열기">${escapeHtml(s.name)}</button>`).join("") +
+    PLANNED_CARDS.map((n) => `<button type="button" class="planned" disabled title="아직 지원하지 않습니다">${escapeHtml(n)}<small>준비중</small></button>`).join("");
+  const loose = !now && cardSiteLoose(url);
+  const el = $("#cardNow");
+  el.className = `small cardNow ${now ? "ok" : loose ? "warn" : "muted"}`;
+  el.textContent = now ? `지금 화면: ${now.name} 이용내역 ✓ — 조회한 뒤 목록 불러오기를 누르세요.`
+    : loose ? `지금 화면: ${loose.name} — 이용내역(카드이용/취소/매출전표내역) 화면이 아닙니다. 위 ${loose.name} 버튼을 누르세요.`
+    : "카드사 버튼을 눌러 이용내역 화면을 연 뒤 로그인·조회하세요.";
+}
+async function refreshCardSites() {
+  const [tab] = await chrome.tabs.query({ active: true, currentWindow: true }).catch(() => []);
+  renderCardSites(tab?.url || "");
+}
+$("#cardSites").addEventListener("click", async (e) => {
+  const b = e.target.closest("button[data-site]");
+  const site = b && CARD_SITES.find((s) => s.id === b.dataset.site);
+  if (!site) return;
+  // 이미 열려 있는 그 카드사 이용내역 탭이 있으면 그 탭으로, 없으면 새 탭
+  const tabs = await chrome.tabs.query({ currentWindow: true }).catch(() => []);
+  const open = tabs.find((t) => site.match(t.url));
+  try {
+    if (open) await chrome.tabs.update(open.id, { active: true });
+    else await chrome.tabs.create({ url: site.listUrl });
+  } catch (err) {
+    setCsMsg(`${site.name} 화면을 열지 못했습니다: ${err.message}`, "status err");
+  }
+});
+
 function setCsMsg(text, cls = "") {
   const m = $("#slipMsg");
   m.textContent = text;
@@ -826,7 +859,7 @@ async function eachPickedSlip(verb, action, skip = () => false) {
         failed++;
         // 탭이 없거나, 연속 시간 초과(대개 카드사 로그인 만료)면 나머지도 실패하므로 중단
         if (/탭이 닫혔거나/.test(err.message)) { stopped = "카드사 탭을 확인하세요"; break; }
-        if (err.timeout && ++timeouts >= 2) { stopped = "카드사 로그인 시간이 끝났는지 확인하고 목록 불러오기부터 다시 하세요"; break; }
+        if (err.timeout && ++timeouts >= 2) { stopped = "카드사 로그인 시간이 끝났는지 확인하세요. 로그인연장만 했다면 같은 버튼을 다시 누르고, 다시 로그인·조회했다면 목록 불러오기부터 하세요"; break; }
       }
       setCsProgress(i + 1, targets.length, "");
     }
@@ -1054,8 +1087,9 @@ const followTab = (tab) => {
     if (f) showFeature(f.id);
   }).catch(() => {});
 };
-chrome.tabs.onUpdated.addListener((_, info, tab) => { if (info.url) followTab(tab); });
-chrome.tabs.onActivated.addListener(({ tabId }) => { chrome.tabs.get(tabId).then(followTab).catch(() => {}); });
+chrome.tabs.onUpdated.addListener((_, info, tab) => { if (info.url) followTab(tab); if (tab?.active && (info.url || info.status === "complete")) refreshCardSites(); });
+chrome.tabs.onActivated.addListener(({ tabId }) => { chrome.tabs.get(tabId).then(followTab).catch(() => {}); refreshCardSites(); });
+refreshCardSites();
 // 드롭 영역 밖에 파일을 놓아도 브라우저가 파일을 열지 않도록
 document.addEventListener("dragover", (e) => e.preventDefault());
 document.addEventListener("drop", (e) => {
