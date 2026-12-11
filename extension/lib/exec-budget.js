@@ -1,6 +1,9 @@
 // 실행예산 엑셀(유티정보 실행예산서 양식) → 실행예산 품의(D016) 화면 입력 데이터.
 // 시트는 이름 앞부분으로 찾는다(사업마다 "실행예산서(경영AI)"처럼 뒤에 붙는 말이 다름).
 // 칸 위치를 고정하지 않고 "계약명", "합계", "직급" 같은 제목 글자를 찾아 그 옆·아래 값을 읽는다.
+// 변경 실행예산: 실행예산서 시트에 "실행예산(1차)" 말고 "실행예산(2차)"·"실행예산(변경)" 같은 열(보통 H·I열)이 있고 금액이 있으면
+// 그 열(변경분)을 기준으로 하고, 내역도 "산출내역_2차"처럼 그 차수의 시트에서 읽는다(없으면 가장 높은 차수 시트).
+// 변경 열은 없을 수도, 위치·이름이 다를 수도, 일부 줄만 채워져 있을 수도 있다 — 제목 글자로 찾고, 빈 줄은 1차 값을 쓴다.
 import { readXlsx } from "./xlsx.js";
 
 const norm = (s) => String(s ?? "").replace(/\s+/g, "");
@@ -50,12 +53,61 @@ const stripMark = (s) => s.replace(/^\s*(\([가-힣A-Za-z0-9]\)|[-·•])\s*/, "
 export async function parseExecBudget(buf) {
   const want = Object.values(SHEETS);
   const sheets = await readXlsx(buf, (name) => want.some((p) => norm(name).startsWith(p)));
-  const sheet = (key) => sheets.find((s) => s.rows && norm(s.name).startsWith(SHEETS[key]))?.rows || null;
   const warnings = [];
   const out = { meta: {}, purchase: [], labor: { PE01: [], PE02: [] }, expenses: [], checks: [], warnings };
+  const sum = sheets.find((s) => s.rows && norm(s.name).startsWith(SHEETS.summary))?.rows || null;
+
+  // ---- 어느 실행예산 열을 쓸지 ----
+  // 예) F열 "실행예산(1차)", H열 "실행예산(2차)" 또는 "실행예산(변경)" — 변경 열이 없거나 비어 있으면 1차
+  const stage = { col: null, baseCol: null, label: "", n: 1, changed: false };
+  if (sum) {
+    // 제목 열은 "1. 계약금액" 줄보다 위, 금액 확인은 과목 표(1. 계약금액 ~ 별첨 전) 안에서만 한다
+    const amtRow = find(sum, (v) => norm(v) === "1.계약금액")?.r;
+    const endRow = amtRow ? (find(sum, (v) => /^별첨/.test(norm(v)), amtRow)?.r ?? amtRow + 30) : 0;
+    // 허용하는 제목 모양: "실행예산", "실행예산(1차)", "실행예산(변경)", "실행예산2차", "변경실행예산"(공백 무시, 전각 괄호 허용)
+    // 증/감·차이·대비·별첨·산출내역·비고·반영 같은 말이 들어간 칸은 제외
+    const isHead = (t) => /^(실행예산([(（][^)）]+[)）]|\d+차|변경)?|변경(\d+차)?실행예산)$/.test(t) && !/증|감|차이|대비|별첨|산출|비고|반영/.test(t);
+    const heads = [];
+    if (amtRow) for (let r = 1; r < amtRow; r++) (sum[r] || []).forEach((v, c) => {
+      const t = norm(v).replace(/（/g, "(").replace(/）/g, ")");
+      if (typeof v !== "string" || !isHead(t)) return;
+      const label = /\(([^)]+)\)/.exec(t)?.[1] || t.replace(/실행예산/g, "") || "1차";
+      heads.push({ r, c, label });
+    });
+    heads.sort((a, b) => a.c - b.c); // 왼쪽 → 오른쪽
+    const filled = (h) => { for (let r = amtRow; r < endRow; r++) { const v = sum[r]?.[h.c]; if (isNum(v) && v !== 0) return true; } return false; };
+    const base = heads.find(filled) || heads[0];
+    // 기준 열: 금액이 있는 가장 오른쪽 실행예산 열(변경 열이 없거나 비어 있으면 1차)
+    const use = [...heads].reverse().find(filled) || base;
+    if (use) {
+      const nm = /(\d+)차/.exec(use.label);
+      Object.assign(stage, {
+        col: use.c, baseCol: base.c, label: use.label,
+        // 차수: 이름의 숫자, "변경"이면 가장 높은 차수, 그 밖에는 1차 열이면 1·변경 열이면 가장 높은 차수
+        n: nm ? Number(nm[1]) : /변경/.test(use.label) ? Infinity : use === base ? 1 : Infinity,
+      });
+      stage.changed = stage.n > 1; // 2차·변경 기준(1차 열이 비어 있고 변경 열만 채워진 경우 포함)
+    }
+  }
+  // 내역 시트 고르기: 같은 이름 앞부분 시트가 차수별로 여럿이면(산출내역_1차·산출내역_2차) 기준 차수의 시트
+  const usedSheets = [];
+  const nOf = (s) => { const m = /(\d+)차/.exec(s.name); return m ? Number(m[1]) : /변경/.test(s.name) ? 999 : 1; };
+  const sheet = (key) => {
+    const cands = sheets.filter((s) => s.rows && norm(s.name).startsWith(SHEETS[key]));
+    if (!cands.length) return null;
+    const top = cands.reduce((a, b) => (nOf(b) > nOf(a) ? b : a));
+    let pick = stage.n === Infinity ? top : cands.find((s) => nOf(s) === stage.n);
+    if (!pick) pick = cands.length === 1 ? cands[0] : top;
+    if (stage.n > 1 && nOf(pick) === 1) {
+      warnings.push(`실행예산서는 '${stage.label}' 기준인데 ${SHEETS[key]} 시트가 1차('${pick.name}')뿐이라 그 시트로 읽었습니다.`);
+    } else if (stage.n !== Infinity && nOf(pick) !== stage.n) {
+      warnings.push(`${SHEETS[key]} ${stage.n}차 시트가 없어 '${pick.name}' 시트로 읽었습니다.`);
+    }
+    usedSheets.push(pick.name);
+    return pick.rows;
+  };
 
   // ---- 실행예산서: 계약명·프로젝트 번호·계약금액, 대조용 합계 ----
-  const sum = sheet("summary");
   const excel = {};
   if (!sum) warnings.push(`'${SHEETS.summary}' 시트를 찾지 못했습니다.`);
   else {
@@ -63,20 +115,27 @@ export async function parseExecBudget(buf) {
     const val = (label, num) => { const p = at(label); return p ? rightOf(sum, p, num) : undefined; };
     out.meta.contract = val("계약명") || "";
     out.meta.prjNo = String(val("프로젝트번호") || "");
-    out.meta.amount = val("계약금액", true) ?? val("1.계약금액", true);
-    // 대조값은 "실행예산(1차)" 열에서 읽는다(앞의 VRB 열이 채워진 엑셀도 있음). 열을 못 찾으면 오른쪽 첫 숫자.
-    const execCol = find(sum, (v) => /^실행예산\(/.test(norm(v)))?.c;
+    // 대조값·계약금액은 위에서 고른 실행예산 열(1차 또는 변경)에서 읽는다(앞의 VRB 열이 채워진 엑셀도 있음). 열을 못 찾으면 오른쪽 첫 숫자.
+    const execCol = stage.col;
+    // 변경 열의 그 줄이 비어 있으면 1차 열 값, 그것도 없으면 오른쪽 첫 숫자
     const execVal = (label) => {
       const p = at(label);
       if (!p) return undefined;
-      const v = execCol != null ? sum[p.r]?.[execCol] : undefined;
-      return isNum(v) ? v : rightOf(sum, p, true);
+      for (const col of [execCol, stage.baseCol]) {
+        const v = col != null ? sum[p.r]?.[col] : undefined;
+        if (isNum(v)) return v;
+      }
+      return rightOf(sum, p, true);
     };
     excel.out = execVal("4.외주비");
     excel.labor = execVal("(2)노무비");
     excel.material = execVal("(1)재료비");
     excel.exp = execVal("(3)경비");
     excel.proposal = execVal("2.제안비용");
+    // 수주금액: 변경 기준이면 변경 열의 "1. 계약금액"(0 이하·빈칸이면 아래로), 아니면 지금처럼 사업내역의 계약금액
+    const stageAmt = stage.changed && execCol != null ? sum[at("1.계약금액")?.r]?.[execCol] : undefined;
+    out.meta.amount = isNum(stageAmt) && stageAmt > 0 ? stageAmt : val("계약금액", true) ?? val("1.계약금액", true);
+    out.meta.stage = stage.label;
     if (!isNum(out.meta.amount)) warnings.push("계약금액(수주금액)을 찾지 못했습니다.");
   }
 
@@ -236,6 +295,7 @@ export async function parseExecBudget(buf) {
   add("제안비용", excel.proposal, expOf((x) => x.cat === "제안비용"));
   if (salary && Math.abs(round(salary) - round(laborSum)) > 1) warnings.push(`산출내역 급여(${round(salary).toLocaleString()}원)와 노무비 시트 계산(${round(laborSum).toLocaleString()}원)이 다릅니다.`);
   for (const c of out.checks) if (Math.abs(c.excel - c.ours) > 1) warnings.push(`${c.label}: 실행예산서 ${c.excel.toLocaleString()}원 ↔ 읽은 내역 ${c.ours.toLocaleString()}원 — 엑셀을 확인하세요.`);
+  out.meta.sheets = usedSheets;
   out.warnings = [...new Set(warnings)];
   return out;
 }

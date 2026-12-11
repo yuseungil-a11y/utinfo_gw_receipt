@@ -611,6 +611,8 @@ function renderBudget() {
   $("#budgetName").title = budget.name;
   $("#budgetSummary").innerHTML = [
     ["계약명", escapeHtml(meta.contract || "-"), false],
+    // 실행예산서의 변경(2차) 열에 금액이 있으면 그 기준으로 읽었음을 알린다
+    ...(meta.stage ? [["기준", escapeHtml(`실행예산(${meta.stage})${meta.sheets?.length ? ` — ${[...new Set(meta.sheets)].join(", ")}` : ""}`), false]] : []),
     ["수주금액", won(meta.amount), true],
     [`매입 · 외주 용역 ${purchase.length}건`, won(sums.purchase), true],
     [`인건비 · 상주 ${labor.PE01.length}·비상주 ${labor.PE02.length}개 직급`, won(sums.labor), true],
