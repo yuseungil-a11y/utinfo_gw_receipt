@@ -251,18 +251,39 @@ export async function fillExpenseRows(rows, line) {
   }
 
   // 화면이 다시 그려지고 프로젝트 콤보박스가 이름을 찾아 표시할 시간을 준 뒤, 선택 안 된 칸을 빨간 점선으로 표시
-  await new Promise((r) => setTimeout(r, 900));
-  document.querySelectorAll("[data-gwr-unset]").forEach((el) => { el.style.outline = ""; el.style.outlineOffset = ""; el.removeAttribute("data-gwr-unset"); });
+  // 콤보박스가 이름을 늦게 표시하는 경우가 있어 최대 5초까지 다시 확인하고, 표시가 남은 칸도 나중에 채워지면 스스로 지운다.
+  const clearMark = (el) => { el.style.outline = ""; el.style.outlineOffset = ""; el.removeAttribute("data-gwr-unset"); };
   const mark = (el) => { el.style.outline = "3px dashed #e11d1d"; el.style.outlineOffset = "2px"; el.setAttribute("data-gwr-unset", "1"); };
-  const unset = [];
-  document.querySelectorAll(".ns-grid-custom-editor table.grid-table").forEach((table, idx) => {
-    table.querySelectorAll(".k-dropdownlist").forEach((dd) => {
-      const t = (dd.querySelector(".k-input-value-text")?.textContent || "").trim();
-      if (!t || t === "대분류 선택" || t === "소분류 선택") { mark(dd); unset.push(`${idx + 1}번 ${t || "유형"}`); }
+  const ddText = (dd) => (dd.querySelector(".k-input-value-text")?.textContent || "").trim();
+  const ddEmpty = (dd) => { const t = ddText(dd); return !t || t === "대분류 선택" || t === "소분류 선택"; };
+  const prjEmpty = (el) => !((el.__gwrInput || (el.matches("input") ? el : el.querySelector("input")))?.value || "").trim();
+  const scan = () => {
+    const out = [];
+    document.querySelectorAll(".ns-grid-custom-editor table.grid-table").forEach((table, idx) => {
+      table.querySelectorAll(".k-dropdownlist").forEach((dd) => { if (ddEmpty(dd)) out.push([dd, `${idx + 1}번 ${ddText(dd) || "유형"}`]); });
+      const prj = table.querySelector(".ns-search-combobox input");
+      if (prj && !prj.value.trim()) { const box = prj.closest(".k-combobox") || prj; box.__gwrInput = prj; out.push([box, `${idx + 1}번 프로젝트`]); }
     });
-    const prj = table.querySelector(".ns-search-combobox input");
-    if (prj && !prj.value.trim()) { mark(prj.closest(".k-combobox") || prj); unset.push(`${idx + 1}번 프로젝트`); }
-  });
+    return out;
+  };
+  document.querySelectorAll("[data-gwr-unset]").forEach(clearMark);
+  let found = [];
+  for (let t = 0; t < 10; t++) {
+    await new Promise((r) => setTimeout(r, t ? 500 : 900));
+    found = scan();
+    if (!found.length) break;
+  }
+  found.forEach(([el]) => mark(el));
+  const unset = found.map(([, label]) => label);
+  clearInterval(window.__gwrUnsetTimer);
+  if (found.length) {
+    const until = Date.now() + 10 * 60 * 1000;
+    window.__gwrUnsetTimer = setInterval(() => {
+      const left = [...document.querySelectorAll("[data-gwr-unset]")];
+      left.forEach((el) => { if (el.matches(".k-dropdownlist") ? !ddEmpty(el) : !prjEmpty(el)) clearMark(el); });
+      if (!left.length || Date.now() > until) clearInterval(window.__gwrUnsetTimer);
+    }, 700);
+  }
   if (unset.length) warnings.push(`선택 안 된 칸 ${unset.length}개(화면에 빨간 점선 표시): ${unset.join(", ")}`);
   return {
     ok: true,
